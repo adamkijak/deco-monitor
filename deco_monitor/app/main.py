@@ -43,7 +43,7 @@ from switch_api import EasySmartSwitch, SwitchError  # noqa: E402
 from syslog_parser import EVENT_TYPES, LineDeduper, LogAnalyzer, parse_line  # noqa: E402
 from webui import start_webui  # noqa: E402
 
-VERSION = "1.4.5"
+VERSION = "1.4.6"
 log = logging.getLogger("deco_monitor")
 
 COUNTERS = {
@@ -73,6 +73,10 @@ MOCA_ERR_EVENT_EVERY_S = 900  # okno liczenia błędnych ramek; ostrzeżenie naj
 MOCA_ERR_SUMMARY_EVERY_S = 3600  # pojedyncze błędy poniżej progu: jedno podsumowanie (info) na godzinę
 
 NODE_GONE_POLLS = 10  # ok. 5 min przy api_interval 30 s
+# 16.12: client_list głównego Deco wisiał (timeout), a device_list działał. Nieudana próba trwa ok. 40 s
+# (timeout 20 s + ponowienie po zalogowaniu) i trzyma blokadę klienta Deco wspólną z syslogiem.
+CLIENT_LIST_RETRY_S = 300  # po błędzie client_list następna próba najwcześniej po 5 min
+CLIENT_LIST_WARN_S = 3600  # ostrzeżenie o niedziałającym client_list najwyżej co godzinę
 CONN_TEXT = {"wired": "kabel", "band5": "radio 5 GHz", "band2_4": "radio 2,4 GHz", "band6": "radio 6 GHz"}
 
 
@@ -262,6 +266,8 @@ class Monitor:
         self.values: dict = {}  # ostatnie wartości (dla web UI)
         self.nodes: dict = {}  # nazwa -> info
         self._node_missing: dict = {}  # nazwa -> ile odczytów z rzędu nie ma jej na liście Deco
+        self.clients_fail_at = 0.0  # ostatni nieudany odczyt client_list (0 = działa)
+        self.clients_warn_at = 0.0  # ostatnie ostrzeżenie w logu o client_list
         self.ping_meta: dict = {}  # key -> {"name","kind","host"}
         self.log_state_at: dict = {}  # klucz stanu -> czas ostatniej zmiany z logu
         self.recent_lines = deque(maxlen=40)
@@ -724,13 +730,38 @@ class Monitor:
         # telefon w uśpieniu odpowiada nawet po ~2 s (OnePlus-15, 16.11)
         return any(ping_once(ip, 3) is not None for _ in range(3))
 
+    def _read_clients(self) -> list | None:
+        """Lista klientów z głównego Deco albo None, gdy client_list nie działa.
+
+        Błąd client_list nie przerywa odczytu węzłów z device_list (16.12 cały odczyt API stał przez client_list).
+        Po błędzie następna próba najwcześniej po CLIENT_LIST_RETRY_S, ostrzeżenie najwyżej co CLIENT_LIST_WARN_S.
+        """
+        if self.clients_fail_at and time.time() - self.clients_fail_at < CLIENT_LIST_RETRY_S:
+            return None
+        try:
+            clients = self.deco.read("admin/client", "client_list", {"device_mac": "default"}).get("client_list", [])
+        except DecoError as exc:
+            now = time.time()
+            self.clients_fail_at = now
+            self.status["klienci"] = f"błąd: {exc}"
+            if now - self.clients_warn_at >= CLIENT_LIST_WARN_S:
+                self.clients_warn_at = now
+                log.warning("Lista klientów Deco (client_list) nie działa: %s. Węzły dalej z device_list, "
+                            "klienci i obecność bez zmian, ponowna próba co %d s", exc, CLIENT_LIST_RETRY_S)
+            return None
+        if self.clients_fail_at:
+            log.info("Lista klientów Deco (client_list) znów działa")
+        self.clients_fail_at = self.clients_warn_at = 0.0
+        self.status["klienci"] = "OK"
+        return clients
+
     def poll_api(self) -> None:
         d = self.deco
         perf = d.read("admin/network", "performance")
         inet = d.read("admin/network", "internet")
         wan = d.read("admin/network", "wan_ipv4")
         devs = d.read("admin/device", "device_list").get("device_list", [])
-        clients = d.read("admin/client", "client_list", {"device_mac": "default"}).get("client_list", [])
+        clients = self._read_clients()
 
         self.set("cpu", round(float(perf.get("cpu_usage", 0)) * 100))
         self.set("mem", round(float(perf.get("mem_usage", 0)) * 100))
@@ -743,11 +774,12 @@ class Monitor:
         v4 = inet.get("ipv4") or {}
         if self.log_state_at.get("internet", 0) < recent and v4.get("inet_status"):
             self.set("internet", v4["inet_status"] == "online")
-        self.analyzer.update_clients({c.get("mac"): b64_name(c.get("name", "")) for c in clients})
-        wifi = sum(1 for c in clients if c.get("wire_type") == "wireless")
-        self.set("clients_wifi", wifi)
-        self.set("clients_wired", len(clients) - wifi)
-        self._update_presence(clients)
+        if clients is not None:  # bez listy klientów: liczby klientów i obecność bez zmian, węzły dalej
+            self.analyzer.update_clients({c.get("mac"): b64_name(c.get("name", "")) for c in clients})
+            wifi = sum(1 for c in clients if c.get("wire_type") == "wireless")
+            self.set("clients_wifi", wifi)
+            self.set("clients_wired", len(clients) - wifi)
+            self._update_presence(clients)
 
         def name_of(dev):
             return b64_name(dev.get("custom_nickname", "")) or dev.get("nickname") or dev.get("device_model", "?")
@@ -1076,6 +1108,8 @@ class Monitor:
                 self.set(f"ping_{key}_loss", st["loss"])
                 sample["p"][key] = [st["avg"], st["max"], st["loss"]]
         for k, short in (("cpu", "cpu"), ("mem", "mem"), ("clients_wifi", "cw"), ("clients_wired", "cl")):
+            if k.startswith("clients") and self.clients_fail_at:
+                continue  # przy niedziałającym client_list przerwa na wykresie zamiast starej wartości
             if self.values.get(k) is not None:
                 sample[short] = self.values[k]
         self.store.append_metric(sample)

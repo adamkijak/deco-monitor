@@ -233,6 +233,72 @@ class BackhaulSpeedTest(unittest.TestCase):
         self.assertIn("node_backhaul_speed", main.EVENT_TYPES)
 
 
+class BrokenClientsDeco(FakeDeco):
+    """16.12: client_list głównego Deco kończy się timeoutem, device_list i performance działają."""
+
+    def __init__(self):
+        super().__init__()
+        self.broken = True
+        self.client_calls = 0
+
+    def read(self, path, form, params=None):
+        if form == "performance":
+            return {"cpu_usage": 0.44, "mem_usage": 0.5}
+        if form == "client_list":
+            self.client_calls += 1
+            if self.broken:
+                raise main.DecoError("Brak połączenia z Deco: timed out")
+            return {"client_list": [{"mac": "AA", "name": "", "wire_type": "wireless"},
+                                    {"mac": "BB", "name": "", "wire_type": "wired"}]}
+        return super().read(path, form, params)
+
+
+class ClientListBrokenTest(unittest.TestCase):
+    """1.4.6: błąd client_list nie zatrzymuje odczytu węzłów i CPU; klienci i obecność bez zmian."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def test_nodes_without_clients_then_recovery(self):
+        from unittest import mock
+        mon = make_monitor(self.tmp, FakeHA().url)
+        mon.nodes = {}
+        mon.deco = BrokenClientsDeco()
+        mon.satlogs = None
+        mon.emit = lambda *a, **kw: None
+        mon._update_presence = mock.Mock()
+        mon.deco.devs = [node("Poddasze", role="master", conn=(), speed=None), node("living_room")]
+        now = [1_000_000.0]
+        with mock.patch.object(main.time, "time", lambda: now[0]), self.assertLogs(main.log, "INFO") as logs:
+            mon.poll_api()
+            self.assertEqual(mon.values["cpu"], 44)
+            self.assertTrue(mon.values["node_living_room_online"])
+            self.assertNotIn("clients_wifi", mon.values)
+            mon._update_presence.assert_not_called()
+            self.assertEqual(mon.status["deco"], "OK")
+            self.assertTrue(mon.status["klienci"].startswith("błąd"))
+
+            now[0] += main.CLIENT_LIST_RETRY_S - 1  # przed upływem przerwy: bez zapytania o client_list
+            mon.poll_api()
+            self.assertEqual(mon.deco.client_calls, 1)
+
+            now[0] += 1
+            mon.poll_api()  # druga nieudana próba: bez drugiego ostrzeżenia w tej samej godzinie
+            self.assertEqual(mon.deco.client_calls, 2)
+
+            mon.deco.broken = False
+            now[0] += main.CLIENT_LIST_RETRY_S
+            mon.poll_api()
+        self.assertEqual(mon.deco.client_calls, 3)
+        self.assertEqual((mon.values["clients_wifi"], mon.values["clients_wired"]), (1, 1))
+        mon._update_presence.assert_called_once()
+        self.assertEqual(mon.status["klienci"], "OK")
+        self.assertEqual(mon.clients_fail_at, 0.0)
+        warnings = [r for r in logs.records if "client_list" in r.getMessage() and r.levelname == "WARNING"]
+        self.assertEqual(len(warnings), 1)
+        self.assertTrue(any("znów działa" in r.getMessage() for r in logs.records))
+
+
 class NodeSignalPollTest(unittest.TestCase):
     """1.4.5: salon przechodzi z radia na kabel - sygnał w HA unknown, w pulpicie bez "unknown dBm"."""
 

@@ -1,5 +1,15 @@
 # Zmiany
 
+## 1.4.6
+
+- **Błąd listy klientów nie zatrzymuje odczytu węzłów.** 16.12 od ok. 02:10 główne Deco nie odpowiadało na
+  `client_list` (timeout), a `device_list` i `performance` działały. Ten błąd przerywał cały odczyt API, więc
+  stały stan węzłów, CPU, pamięć i liczby klientów, a w logu co 5 min był „Błąd w pętli api”. Teraz węzły, CPU
+  i pamięć odświeżają się dalej, a liczby klientów i obecność zostają bez zmian (na wykresie klientów w panelu
+  jest przerwa). Po błędzie następna próba `client_list` jest najwcześniej po 5 min, bo każda nieudana trwa ok.
+  40 s i blokuje odczyt syslogu. Ostrzeżenie w logu jest najwyżej co godzinę, powrót jest w logu jako
+  informacja, a stan listy jest w atrybucie `klienci` encji stanu dodatku.
+
 ## 1.4.5
 
 - **Sygnał satelity na kablu = „nieznany”.** Deco podaje sygnał radiowy satelity (`signal_strength`) tylko wtedy,

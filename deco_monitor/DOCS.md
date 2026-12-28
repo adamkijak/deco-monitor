@@ -87,6 +87,12 @@ potem Uruchom. Jeśli używasz starego dodatku *Deco Syslog Bridge* – odinstal
 | `switch_host`, `switch_username`, `switch_password` | Switch Easy Smart. Puste hasło = bez switcha. Tylko odczyt. |
 | `switch_interval` | Co ile sekund czytać porty (serwer WWW switcha jest słaby – 10 s to rozsądne minimum). |
 | `switch_port_names` | Opisy portów 1–8 (np. `Deco Poddasze`, `bedroom`, `TV`) – w zdarzeniach i na dashboardzie. |
+| `hex_host`, `hex_username`, `hex_password` | Router MikroTik z RouterOS 7 (REST przez HTTP). Pusty host = bez routera. Tylko odczyt, konto: niżej „Router MikroTik”. |
+| `hex_name`, `hex_interval` | Nazwa na mapie; co ile sekund czytać stan (domyślnie 10). Port switcha opisany tą samą nazwą jest na mapie portem do routera. |
+| `hex_wan` | Łącza internetu `interfejs=nazwa`, pierwsze = główne (np. `ether3=Światłowód`, `ether4=Zapas 4G`). |
+| `map_nodes` | Elementy mapy pod switchem, niżej „Mapa”. Puste = same węzły Deco. |
+| `map_details` | Wartości z HA na mapie, niżej „Mapa”. |
+| `device_names` | Nazwy urządzeń na mapie: `adres IP=nazwa` albo `MAC=nazwa`. Bez wpisu: nazwa z Deco. |
 | `moca_host`, `moca_username`, `moca_password` | Panel adaptera MoCA (Kiwee: 192.168.144.200, `admin`/`maxlinear`). Pusty host = bez MoCA. Tylko odczyt. Kilka adapterów: adresy po przecinku (`192.168.144.200, 192.168.144.201`); pierwszy daje stan sieci i PHY, z każdego są liczniki jego portu Ethernet i ping. Fabrycznie wszystkie Kiwee mają 192.168.144.200 i odpowiada tylko jeden, więc drugiemu trzeba zmienić adres w panelu (Device Setup, Static IP) i zrestartować go. |
 | `moca_interval`, `moca_phy_min` | Co ile sekund czytać stan; próg PHY (Mb/s), poniżej którego jest ostrzeżenie. |
 | `moca_err_warn` | Próg ostrzeżenia o błędnych ramkach portu Ethernet adaptera: tyle błędnych i odrzuconych ramek w 15 min (domyślnie 10). Mniej = jedno podsumowanie na godzinę jako informacja. `1` = ostrzeżenie przy każdej błędnej ramce. |
@@ -105,6 +111,55 @@ potem Uruchom. Jeśli używasz starego dodatku *Deco Syslog Bridge* – odinstal
 | `presence_night_hours` | Okno nocy dla `presence_night`, czas lokalny, `HH:MM-HH:MM` (domyślnie `23:00-07:00`). |
 | `auto_dashboard` | Sam twórz i aktualizuj pulpit „Sieć Deco” w HA. |
 | `mqtt_*` | Tylko gdy broker MQTT nie jest dodatkiem HA. |
+
+### Router MikroTik
+
+Konto tylko do odczytu, dozwolone wyłącznie z adresu Home Assistant (w terminalu routera):
+
+```
+/user group add name=podglad policy=read,api,rest-api
+/user add name=ha-podglad group=podglad address=<IP Home Assistant>/32 password="<długie losowe hasło>"
+```
+
+Z takim kontem zmiana ustawień jest niemożliwa. REST działa tu po HTTP (usługa `www`), więc hasło idzie siecią
+lokalną otwartym tekstem: nie używaj hasła z innego konta.
+
+### Mapa
+
+`map_nodes`: kolejność pięter = kolejność pierwszego wystąpienia `floor`, od góry.
+
+```yaml
+map_nodes:
+  - name: Poddasze          # krótka nazwa na mapie
+    title: Deco Poddasze    # pełna nazwa w szczegółach
+    floor: Poddasze
+    port: 1                 # port switcha
+    deco: Poddasze          # nazwa węzła w aplikacji Deco
+  - name: NAS
+    floor: Poddasze
+    port: 2
+  - name: Salon
+    floor: Parter
+    parent: Poddasze        # podłączony do innego elementu zamiast do switcha
+    deco: living_room
+    wired: true             # powinien być na kablu: ostrzeżenie, gdy przejdzie na radio
+```
+
+`moca: true` oznacza adapter MoCA (dane z opcji `moca_*`).
+
+`map_details`: `node` to nazwa z `map_nodes`, z `hex_wan`, `hex_name` albo `Switch`, a `value` to tekst lub szablon
+HA. Puste, `unknown` i `unavailable` są pomijane. Specjalne `label`: `@podpis` = druga linia na mapie, `@stan` =
+sprawdzenie (`True` / `False`; `False` oznacza element jako niedziałający).
+
+```yaml
+map_details:
+  - node: NAS
+    label: "@stan"
+    value: "{{ is_state('binary_sensor.nas', 'on') }}"
+  - node: NAS
+    label: Dysk
+    value: "{{ states('sensor.nas_dysk') }}%"
+```
 
 ## Encje
 
@@ -137,16 +192,17 @@ recorder:
 
 Dwa miejsca, oba pojawiają się same po starcie dodatku:
 
-**1. Panel „Deco Monitor” w pasku bocznym** – działa od razu, bez HACS i bez konfiguracji:
+**1. Panel „Sieć domowa” w pasku bocznym** – działa od razu, bez HACS:
 
-- **Przegląd**: kafelki stanu (internet, kabel WAN, incydenty dziś, ping, obciążenie Deco), **oś czasu**
+- **Mapa**: cała sieć według pięter, aktywne łącze internetu, stan i szczegóły każdego elementu, urządzenia przy
+  węzłach Deco (kabel = linia ciągła, radio = kropki, kolor = stan).
+- **Oś czasu**: kafelki stanu (internet, kabel WAN, incydenty dziś, ping, obciążenie Deco), **oś czasu**
   (1 h / 6 h / 24 h / 7 dni) z pasami dla internetu, kabla WAN, każdego pingu, każdej satelity i portów switcha –
   zielony = działa, czerwony = zanik, pomarańczowy = praca awaryjna (np. satelita na radiu zamiast kabla);
-  **mapa mesh** (kabel = linia ciągła, radio = przerywana, kolor = stan), **przedni panel switcha**
-  (kolor = prędkość linku) i **ostatni incydent z powiększoną osią czasu** sekunda po sekundzie.
+  **ostatni incydent z powiększoną osią czasu** sekunda po sekundzie.
 - **Wykresy**: opóźnienie ping z podglądem wartości pod kursorem, strata pakietów, CPU/RAM Deco, liczba klientów,
   problemy dzień po dniu (14 dni).
-- **Incydenty** (każdy z własną powiększoną osią czasu), **Zdarzenia** (filtr, wyszukiwanie), **Log Deco**
+- **Incydenty** (każdy z własną powiększoną osią czasu), **Zdarzenia** (filtr, wyszukiwanie), **Logi Deco**
   (archiwum: wybór dnia, wyszukiwanie, „tylko błędy”, „ukryj szum modemu LTE”, pobieranie pliku).
 
 Historia pomiarów do wykresów zapisuje się co 30 s w `/share/deco_monitor/metrics/` – wykresy zapełniają się

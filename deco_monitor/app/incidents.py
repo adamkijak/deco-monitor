@@ -135,7 +135,10 @@ def summarize(inc: dict, internet_targets: set | None = None) -> dict:
         return [i for i in items if i["type"] == ("ping_down" if down else "ping_up")
                 and (kind is None or i["data"].get("kind") == kind)]
 
-    if "wan_link_down" in tset:
+    backup = next((i["data"].get("to") for i in items if i["type"] == "failover_to_mobile" and i["data"].get("to")), None)
+    if backup:  # router podał nazwę łącza: ważniejsze, że dom pracował na zapasie, niż że padł link
+        cause = f"Internet przez {backup}"
+    elif "wan_link_down" in tset:
         n = types.count("wan_link_down")
         cause = "Zanik kabla WAN" + (f" (×{n})" if n > 1 else "")
     elif "router_boot" in tset:

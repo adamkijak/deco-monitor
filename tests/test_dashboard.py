@@ -245,7 +245,8 @@ class BrokenClientsDeco(FakeDeco):
         if form == "performance":
             return {"cpu_usage": 0.44, "mem_usage": 0.5}
         if form == "client_list":
-            self.client_calls += 1
+            if params == {"device_mac": "default"}:  # bez zapytań o klientów pojedynczych węzłów
+                self.client_calls += 1
             if self.broken:
                 raise main.DecoError("Brak połączenia z Deco: timed out")
             return {"client_list": [{"mac": "AA", "name": "", "wire_type": "wireless"},

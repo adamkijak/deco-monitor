@@ -1,8 +1,8 @@
 name: Deco Monitor
-version: "1.4.6"
+version: "1.5.0"
 slug: deco_monitor
 description: >-
-  Monitoring sieci TP-Link Deco: archiwum syslogu (główny Deco i satelity), zdarzenia (zaniki WAN, utrata
+  Mapa i monitoring sieci domowej z TP-Link Deco: router MikroTik, archiwum syslogu (główny Deco i satelity), zdarzenia (zaniki WAN, utrata
   kabla satelit, wyrzucanie klientów), stan mesh, switch TL-SG108E i ping co 2 s.
   Encje w HA przez MQTT, incydenty i panel z logami.
 url: https://github.com/adamkijak/deco-monitor
@@ -20,7 +20,7 @@ map:
 ingress: true
 ingress_port: 8099
 panel_icon: mdi:router-network
-panel_title: Deco Monitor
+panel_title: Sieć domowa
 options:
   deco_host: "192.168.68.1"
   deco_password: ""
@@ -39,6 +39,15 @@ options:
     - port 6
     - port 7
     - port 8
+  hex_host: ""
+  hex_username: ""
+  hex_password: ""
+  hex_name: Router
+  hex_interval: 10
+  hex_wan: []
+  map_nodes: []
+  map_details: []
+  device_names: []
   moca_host: ""
   moca_username: admin
   moca_password: maxlinear
@@ -82,6 +91,28 @@ schema:
   switch_password: password?
   switch_interval: int(2,300)
   switch_port_names:
+    - str
+  hex_host: str?
+  hex_username: str?
+  hex_password: password?
+  hex_name: str?
+  hex_interval: int(5,300)?
+  hex_wan:
+    - str
+  map_nodes:
+    - name: str
+      title: str?
+      floor: str
+      port: int(1,8)?
+      parent: str?
+      deco: str?
+      wired: bool?
+      moca: bool?
+  map_details:
+    - node: str
+      label: str
+      value: str
+  device_names:
     - str
   moca_host: str?
   moca_username: str?

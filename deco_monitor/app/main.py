@@ -5,6 +5,7 @@
   * syslog głównego Deco (eksport logu, co `syslog_interval` s) -> archiwum + zdarzenia
   * lokalne API Deco (węzły mesh, backhaul, WAN, CPU/RAM, klienci)
   * switch TP-Link Easy Smart (link/ruch/błędy portów)
+  * router MikroTik przez REST (łącza internetu, ruch, obciążenie), tylko odczyt
   * adapter MoCA MaxLinear, np. Kiwee KB-M3-02 (łącze, PHY rate, błędy ramek)
   * ping co `ping_interval` s (internet, sieć lokalna, satelity)
 Wszystko trafia do HA przez MQTT discovery; incydenty są składane z sygnałów.
@@ -29,7 +30,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from dashboard import build_config, build_dashboard  # noqa: E402
 from deco_api import DecoClient, DecoError, DecoTransientError, b64_name  # noqa: E402
+from ha_tpl import HATemplates  # noqa: E402
 from ha_ws import HAError, HomeAssistantWS  # noqa: E402
+from hex_api import HexError, HexRouter, parse_links  # noqa: E402
 from incidents import IncidentTracker  # noqa: E402
 from migrate import remove_false_alarms  # noqa: E402
 from moca_api import MocaAdapter, MocaError, MocaUnreachable  # noqa: E402
@@ -43,7 +46,7 @@ from switch_api import EasySmartSwitch, SwitchError  # noqa: E402
 from syslog_parser import EVENT_TYPES, LineDeduper, LogAnalyzer, parse_line  # noqa: E402
 from webui import start_webui  # noqa: E402
 
-VERSION = "1.4.6"
+VERSION = "1.5.0"
 log = logging.getLogger("deco_monitor")
 
 COUNTERS = {
@@ -77,6 +80,10 @@ NODE_GONE_POLLS = 10  # ok. 5 min przy api_interval 30 s
 # (timeout 20 s + ponowienie po zalogowaniu) i trzyma blokadę klienta Deco wspólną z syslogiem.
 CLIENT_LIST_RETRY_S = 300  # po błędzie client_list następna próba najwcześniej po 5 min
 CLIENT_LIST_WARN_S = 3600  # ostrzeżenie o niedziałającym client_list najwyżej co godzinę
+NODE_CLIENTS_EVERY_S = 60  # klienci z podziałem na węzły: osobne zapytanie na węzeł, więc rzadziej niż stan
+HEX_SLOW_EVERY_S = 60  # temperatura, adres od dostawcy, liczba dzierżaw
+# Z routerem MikroTik te zdarzenia i stany pochodzą z niego: Deco w trybie AP nie widzi łącza dostawcy
+HEX_EVENTS = {"wan_link_down", "wan_link_up", "wan_lease", "failover_to_mobile", "failover_to_wan"}
 CONN_TEXT = {"wired": "kabel", "band5": "radio 5 GHz", "band2_4": "radio 2,4 GHz", "band6": "radio 6 GHz"}
 
 
@@ -155,6 +162,17 @@ def topology_text(nodes: dict) -> tuple[str, str]:
     short = " | ".join(f"{p}: {', '.join(sorted(c))}" for p, c in sorted(kids.items(), key=lambda kv: kv[0] != master)
                        if p)
     return short[:250] or "brak danych", "  \n".join(lines)
+
+
+def parse_names(items) -> dict:
+    """['192.168.1.20=Drukarka', 'AA:BB:CC:DD:EE:FF=Telewizor'] -> {adres IP albo MAC: nazwa}."""
+    out = {}
+    for item in items or []:
+        key, _, name = str(item).partition("=")
+        key = key.strip()
+        if key and name.strip():
+            out[_norm_mac(key) if ":" in key or key.count("-") == 5 else key] = name.strip()
+    return out
 
 
 def load_json(path: str, default):
@@ -293,6 +311,28 @@ class Monitor:
         self.port_rate_prev: dict = {}
         self.port_rates: dict = {}
         self._switch_fails = 0
+
+        # router MikroTik (tylko odczyt)
+        self.hex = None
+        if opts.get("hex_host") and opts.get("hex_username") and opts.get("hex_password"):
+            self.hex = HexRouter(opts["hex_host"], opts["hex_username"], opts["hex_password"])
+        self.hex_name = opts.get("hex_name") or "Router"
+        self.hex_links = parse_links(opts.get("hex_wan"))  # [(interfejs, nazwa)], pierwsze = główne
+        self.hex_state: dict | None = None
+        self.hex_slow: dict = {}
+        self.hex_slow_at = 0.0
+        self.hex_at = 0.0
+        self.hex_fails = 0
+        self.hex_rates: dict = {}  # interfejs -> (pobieranie, wysyłanie) w Mb/s
+        self.wan_active: str | None = None  # interfejs, przez który idzie internet
+        self.wan_since: float | None = None  # od kiedy (None = od przed startu dodatku)
+
+        # mapa: nazwy urządzeń, klienci na węzeł, wartości z HA
+        self.device_names = parse_names(opts.get("device_names"))
+        self.node_clients: dict = {}  # węzeł Deco -> klienci
+        self.node_clients_at = 0.0  # ostatnia próba
+        self.node_clients_ok = 0.0  # ostatni udany odczyt
+        self.ha_tpl = HATemplates()
 
         # moca_host: jeden adres albo kilka po przecinku. Pierwszy adapter daje stan sieci i PHY,
         # z każdego zbieramy liczniki jego portu Ethernet (adapter widzi tylko swój port).
@@ -590,6 +630,8 @@ class Monitor:
             publish()
 
     def _apply_state(self, skey: str, val) -> None:
+        if self.hex and skey in ("wan_link", "wan_ip"):
+            return
         self.log_state_at[skey] = time.time()
         if skey.startswith("radio_backhaul:"):
             name = skey.split(":", 1)[1]
@@ -688,6 +730,8 @@ class Monitor:
         self._first_syslog = False
         for p in parsed:
             for ev in self.analyzer.analyze(p):
+                if self.hex and ev.type in HEX_EVENTS:
+                    continue
                 ts = p.time.timestamp()
                 quiet = quiet_before is not None and ts < quiet_before
                 self.emit(ev.type, ev.message, ev.severity, ts, ev.data, ev.states, ev.counters,
@@ -755,6 +799,109 @@ class Monitor:
         self.status["klienci"] = "OK"
         return clients
 
+    def _read_node_clients(self, devs: list, name_of) -> None:
+        """Klienci z podziałem na węzły (client_list z MAC-iem węzła). Błąd traktujemy jak błąd client_list."""
+        now = time.time()
+        if now - self.node_clients_at < NODE_CLIENTS_EVERY_S:
+            return
+        self.node_clients_at = now
+        out = {}
+        for dev in devs:
+            if dev.get("group_status") != "connected" or not dev.get("mac"):
+                continue
+            try:
+                items = self.deco.read("admin/client", "client_list", {"device_mac": dev["mac"]}).get("client_list", [])
+            except DecoError as exc:
+                log.debug("Klienci węzła %s: %s", name_of(dev), exc)
+                self.clients_fail_at = now  # nie ponawiać od razu: nieudana próba blokuje odczyt syslogu
+                return
+            out[name_of(dev)] = [{
+                "name": b64_name(c.get("name", "")), "ip": c.get("ip") or "", "mac": c.get("mac") or "",
+                "band": {"band5": "5 GHz", "band2_4": "2,4 GHz", "band6": "6 GHz", "wired": "kabel"}.get(
+                    c.get("connection_type"), ""),
+                "down": int(c.get("down_speed") or 0), "up": int(c.get("up_speed") or 0),
+            } for c in items]
+        self.node_clients, self.node_clients_ok = out, now
+
+    def client_name(self, c: dict) -> str:
+        """Nazwa z opcji device_names (po IP albo MAC), inaczej z Deco."""
+        return (self.device_names.get(c.get("ip")) or self.device_names.get(_norm_mac(c.get("mac")))
+                or (c.get("name") or "").strip() or c.get("ip") or "bez nazwy")
+
+    # -------------------------------------------------------------- router MikroTik
+    def poll_hex(self) -> None:
+        now = time.time()
+        try:
+            st = self.hex.read_fast()
+            if now - self.hex_slow_at >= HEX_SLOW_EVERY_S:
+                self.hex_slow = self.hex.read_slow()
+                self.hex_slow_at = now
+        except HexError as exc:
+            self.hex_fails += 1
+            if self.hex_fails == 3:
+                log.warning("Router nie odpowiada (3 odczyty z rzędu): %s", exc)
+                self.status["router"] = f"błąd: {exc}"
+            return
+        if self.hex_fails >= 3:
+            log.info("Router znów odpowiada")
+        self.hex_fails = 0
+        self.status["router"] = "OK"
+        self._hex_rates(st, now)
+        prev, self.hex_state, self.hex_at = self.hex_state, st, now
+        if self.hex_links:
+            self._hex_wan(prev, st, now)
+
+    def _hex_rates(self, st: dict, now: float) -> None:
+        old, dt = (self.hex_state or {}).get("ifaces", {}), now - self.hex_at
+        rates = {}
+        for name, i in st["ifaces"].items():
+            p = old.get(name)
+            if not p or not 1 <= dt <= 120 or None in (i["rx"], i["tx"], p["rx"], p["tx"]):
+                continue
+            rx, tx = i["rx"] - p["rx"], i["tx"] - p["tx"]
+            if rx >= 0 and tx >= 0:  # ujemne = router po restarcie wyzerował liczniki
+                rates[name] = (round(rx * 8 / dt / 1e6, 2), round(tx * 8 / dt / 1e6, 2))
+        self.hex_rates = rates
+
+    def _hex_wan(self, prev: dict | None, st: dict, now: float) -> None:
+        """Link i adres łącza głównego oraz przełączenia na zapas i z powrotem."""
+        names = dict(self.hex_links)
+        main_if, main_name = self.hex_links[0]
+        link = bool(st["ifaces"].get(main_if, {}).get("running"))
+        was = prev and prev["ifaces"].get(main_if, {}).get("running")
+        if self.values.get("wan_link") != link:
+            self.set("wan_link", link)
+        if prev and bool(was) != link:
+            data = {"iface": main_if, "name": main_name}
+            if link:
+                self.emit("wan_link_up", f"{main_name}: link na porcie {main_if} wrócił", "info", now, data)
+            else:
+                self.emit("wan_link_down", f"{main_name}: brak linku na porcie {main_if}", "problem", now, data,
+                          counters=("wan_link_drops",))
+        ip = self.hex_slow.get("wan_ip", {}).get(main_if)
+        if ip and self.values.get("wan_ip") != ip:
+            self.set("wan_ip", ip)
+        active, old = st["active"], self.wan_active
+        if active not in names or active == old:
+            return  # bez aktywnej trasy: trwa przełączanie albo oba łącza leżą (widać to w pingu)
+        self.wan_active = active
+        if old is None:
+            return
+        since, self.wan_since = self.wan_since, now
+        data = {"from": names[old], "to": names[active]}
+        if active == main_if:
+            took = f" (na zapasie {self._minutes(now - since)})" if since else ""
+            self.emit("failover_to_wan", f"Internet: powrót na {names[active]}{took}", "warning", now, data)
+            self.incidents.release("wan")
+        else:
+            self.emit("failover_to_mobile", f"Internet: {names[old]} → {names[active]}", "problem", now, data,
+                      counters=("failovers",))
+            self.incidents.hold("wan")
+
+    @staticmethod
+    def _minutes(seconds: float) -> str:
+        return f"{seconds:.0f} s" if seconds < 90 else f"{seconds / 60:.0f} min"
+
     def poll_api(self) -> None:
         d = self.deco
         perf = d.read("admin/network", "performance")
@@ -766,10 +913,10 @@ class Monitor:
         self.set("cpu", round(float(perf.get("cpu_usage", 0)) * 100))
         self.set("mem", round(float(perf.get("mem_usage", 0)) * 100))
         ip = (wan.get("wan", {}).get("ip_info") or {}).get("ip")
-        if ip and ip != "0.0.0.0":
+        if ip and ip != "0.0.0.0" and not self.hex:
             self.set("wan_ip", ip)
         recent = time.time() - 120
-        if self.log_state_at.get("wan_link", 0) < recent and inet.get("link_status"):
+        if not self.hex and self.log_state_at.get("wan_link", 0) < recent and inet.get("link_status"):
             self.set("wan_link", inet["link_status"] == "plugged")
         v4 = inet.get("ipv4") or {}
         if self.log_state_at.get("internet", 0) < recent and v4.get("inet_status"):
@@ -828,6 +975,8 @@ class Monitor:
             if self.opts.get("ping_mesh_nodes", True) and not master and info["ip"]:
                 self.add_ping_target(f"mesh_{slugify(name)}", f"Satelita {name}", info["ip"], "mesh")
         self._prune_missing_nodes({n["name"] for n in node_list})
+        if clients is not None:
+            self._read_node_clients(devs, name_of)
         short, tree = topology_text({n["name"]: n for n in node_list})
         self.set("mesh_topology", short, {"drzewo": tree})
         known_ips = dict(self.analyzer.node_ips)
@@ -1234,6 +1383,8 @@ class Monitor:
         ]
         if self.switch:
             loops.append(("switch", float(self.opts.get("switch_interval", 10)), self.poll_switch))
+        if self.hex:
+            loops.append(("router", float(self.opts.get("hex_interval") or 10), self.poll_hex))
         if self.moca:
             loops.append(("moca", float(self.opts.get("moca_interval", 60)), self.poll_moca))
         if self.satlogs:

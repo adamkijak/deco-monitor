@@ -7,8 +7,8 @@ z jednym zdaniem podsumowania, np.
 
 > 17:09:34 Zanik kabla WAN, 31 s; restart DHCP LAN ×1; na radiu: bedroom; brak pingu: Google DNS, Cloudflare
 
-Encje trafiają do HA przez MQTT discovery. Dodatek ma własny panel w pasku bocznym (oś czasu zaników, mapa mesh,
-panel switcha, wykresy, przeglądarka logów) i sam tworzy pulpit „Sieć Deco” w HA.
+Encje trafiają do HA przez MQTT discovery. Dodatek ma własny panel „Sieć domowa” w pasku bocznym
+(mapa sieci według pięter z routerem MikroTik i switchem, oś czasu zaników, wykresy, przeglądarka logów) i sam tworzy pulpit „Sieć Deco” w HA.
 
 ## Home Assistant OS
 

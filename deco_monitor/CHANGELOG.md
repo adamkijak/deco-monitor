@@ -1,5 +1,20 @@
 # Zmiany
 
+## 1.5.0
+
+- **Panel „Sieć domowa” z mapą.** Nowa zakładka „Mapa” (pierwsza): łącza internetu, router, switch z portami, węzły
+  Deco, MoCA i inne urządzenia ułożone według pięter, z drogą, którą teraz idzie internet. Dotknięcie elementu
+  pokazuje szczegóły, a przy węźle Deco też podłączone urządzenia. Nad mapą jedno zdanie o stanie całej sieci.
+  Mapa zastępuje rysunki mesh i switcha z dawnego „Przeglądu” (teraz „Oś czasu”).
+- **Router MikroTik (RouterOS 7) przez REST, tylko odczyt**: opcje `hex_*`. Obciążenie, temperatura, ruch i to,
+  które łącze jest aktywne. Przejście na łącze zapasowe otwiera incydent „Internet przez <nazwa>”, który trwa do
+  powrotu.
+- **Deco w trybie punktu dostępowego:** gdy router jest skonfigurowany, „Kabel WAN”, „Adres IP WAN”, „Zaniki kabla
+  WAN” i „Przełączenia na LTE” pochodzą z routera. Deco w tym trybie nie widzi łącza dostawcy, więc encje
+  pokazywały stare wartości. Nazwy encji bez zmian.
+- **Wartości z Home Assistant na mapie** (`map_details`, szablony), **własne nazwy urządzeń** (`device_names`).
+- Klienci WiFi z podziałem na węzły (co 60 s, tylko gdy działa `client_list`).
+
 ## 1.4.6
 
 - **Błąd listy klientów nie zatrzymuje odczytu węzłów.** 16.12 od ok. 02:10 główne Deco nie odpowiadało na

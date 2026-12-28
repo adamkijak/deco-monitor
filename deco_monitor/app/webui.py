@@ -9,6 +9,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import netmap
 import viz
 from noise import NOISE_RE, is_important
 from store import valid_source
@@ -52,6 +53,8 @@ def start_webui(mon, port: int) -> None:
             try:
                 if route == "status":
                     return self._json(mon.snapshot())
+                if route == "map":
+                    return self._json(netmap.build(mon))
                 if route == "timeline":
                     start = float(q["from"]) if q.get("from") else None
                     end = float(q["to"]) if q.get("to") else None

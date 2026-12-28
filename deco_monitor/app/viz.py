@@ -15,7 +15,7 @@ def _ts(iso: str) -> float:
 PAIRS = {
     "internet_offline": ("internet_online", "Internet (Deco)", "problem", "brak internetu"),
     "wan_link_down": ("wan_link_up", "Kabel WAN", "problem", "brak linku WAN"),
-    "failover_to_mobile": ("failover_to_wan", "Łącze LTE", "warning", "praca na LTE"),
+    "failover_to_mobile": ("failover_to_wan", "Łącze LTE", "warning", "praca na łączu zapasowym"),
 }
 POINTS = {
     "clients_kicked": "Deco wyrzuciło klientów WiFi",

@@ -1,5 +1,5 @@
 name: Deco Monitor
-version: "1.6.0"
+version: "1.6.1"
 slug: deco_monitor
 description: >-
   Mapa i monitoring sieci domowej z TP-Link Deco: router MikroTik, archiwum logów (Deco, router i inne urządzenia), zdarzenia (zaniki WAN, utrata

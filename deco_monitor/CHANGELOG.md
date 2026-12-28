@@ -1,5 +1,9 @@
 # Zmiany
 
+## 1.6.1
+
+- Poprawka: na mapie ping drugiego i kolejnych adapterów MoCA miał adres zamiast nazwy (błąd z 1.6.0).
+
 ## 1.6.0
 
 - **Logi innych urządzeń** (router, modem zapasowy, koordynator Zigbee): przysyła je rsyslog po TCP, opcje `log_*`

@@ -48,7 +48,7 @@ from switch_api import EasySmartSwitch, SwitchError  # noqa: E402
 from syslog_parser import EVENT_TYPES, LineDeduper, LogAnalyzer, parse_line  # noqa: E402
 from webui import start_webui  # noqa: E402
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 log = logging.getLogger("deco_monitor")
 
 COUNTERS = {
@@ -1194,6 +1194,7 @@ class Monitor:
             self.status[f"moca {host}"] = "OK"
             if not st.get("mac"):
                 continue
+            self.moca_macs[host] = st["mac"]
             if host not in self.moca_pinged:
                 self.moca_pinged.add(host)
                 tail = st["mac"].replace(":", "")[-4:]

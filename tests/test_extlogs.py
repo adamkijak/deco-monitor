@@ -283,6 +283,13 @@ class MonitorTest(unittest.TestCase):
         netmap._moca(self.mon, node, {"moca": {"avg": 5.0, "loss": 0}})
         self.assertEqual(node["details"], [["Ping poddasze", "5 ms, strata 0%"]])
 
+    def test_every_moca_adapter_has_a_name(self):
+        st = {"mac": "AA:BB:CC:DD:EE:02", "node_id": 1}
+        self.mon.moca_hosts = ["10.0.2.1", "10.0.2.2"]
+        self.mon.moca_extra = [SimpleNamespace(read_status=lambda: st)]
+        self.mon._poll_moca_extra(time.time())
+        self.assertEqual(self.mon.moca_macs, {"10.0.2.2": "AA:BB:CC:DD:EE:02"})
+
 
 if __name__ == "__main__":
     unittest.main()

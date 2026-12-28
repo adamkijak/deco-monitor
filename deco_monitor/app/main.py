@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from dashboard import build_config, build_dashboard  # noqa: E402
 from deco_api import DecoClient, DecoError, DecoTransientError, b64_name  # noqa: E402
+from devices import DeviceBook, norm_mac as _norm_mac  # noqa: E402
 from extlogs import ExtLogs  # noqa: E402
 from ha_tpl import HATemplates  # noqa: E402
 from ha_ws import HAError, HomeAssistantWS  # noqa: E402
@@ -43,12 +44,13 @@ from mqtt_pub import UNKNOWN, Publisher, slugify, supervisor_mqtt  # noqa: E402
 from pinger import Pinger, ping_once  # noqa: E402
 from presence import Presence  # noqa: E402
 from satlogs import SatelliteLogs  # noqa: E402
+from stats import Stats  # noqa: E402
 from store import Store  # noqa: E402
 from switch_api import EasySmartSwitch, SwitchError  # noqa: E402
 from syslog_parser import EVENT_TYPES, LineDeduper, LogAnalyzer, parse_line  # noqa: E402
 from webui import start_webui  # noqa: E402
 
-VERSION = "1.6.1"
+VERSION = "1.7.0"
 log = logging.getLogger("deco_monitor")
 
 COUNTERS = {
@@ -83,7 +85,9 @@ NODE_GONE_POLLS = 10  # ok. 5 min przy api_interval 30 s
 CLIENT_LIST_RETRY_S = 300  # po błędzie client_list następna próba najwcześniej po 5 min
 CLIENT_LIST_WARN_S = 3600  # ostrzeżenie o niedziałającym client_list najwyżej co godzinę
 NODE_CLIENTS_EVERY_S = 60  # klienci z podziałem na węzły: osobne zapytanie na węzeł, więc rzadziej niż stan
-HEX_SLOW_EVERY_S = 60  # temperatura, adres od dostawcy, liczba dzierżaw
+HEX_SLOW_EVERY_S = 60  # temperatura, adres od dostawcy, urządzenia
+DEVICES_SAVE_S = 600
+ARP_ALIVE = {"reachable", "stale", "delay", "probe", "permanent"}
 # Z routerem MikroTik te zdarzenia i stany pochodzą z niego: Deco w trybie AP nie widzi łącza dostawcy
 HEX_EVENTS = {"wan_link_down", "wan_link_up", "wan_lease", "failover_to_mobile", "failover_to_wan"}
 # Log routera zgłasza to samo co odczyt REST (dokładniej i z powodem). Drugie zgłoszenie w tym odstępie pomijamy
@@ -99,10 +103,6 @@ def parse_speed(value) -> int | None:
     except (TypeError, ValueError):
         return None
     return speed if speed > 0 else None
-
-
-def _norm_mac(mac) -> str:
-    return str(mac or "").upper().replace(":", "-")
 
 
 def resolve_parents(devs: list, name_of) -> dict:
@@ -344,6 +344,10 @@ class Monitor:
         self.node_clients_at = 0.0  # ostatnia próba
         self.node_clients_ok = 0.0  # ostatni udany odczyt
         self.ha_tpl = HATemplates()
+        self.ha_usage = HATemplates(ttl=60)  # osobno, bo każdy pamięta tylko ostatni zestaw szablonów
+        self.stats = Stats(self.store)
+        self.devices = DeviceBook(load_json(os.path.join(self.data_dir, "devices.json"), {}))
+        self._devices_saved_at = time.time()
 
         # moca_host: jeden adres albo kilka po przecinku. Pierwszy adapter daje stan sieci i PHY,
         # z każdego zbieramy liczniki jego portu Ethernet (adapter widzi tylko swój port).
@@ -836,6 +840,13 @@ class Monitor:
                 "down": int(c.get("down_speed") or 0), "up": int(c.get("up_speed") or 0),
             } for c in items]
         self.node_clients, self.node_clients_ok = out, now
+        self.devices.update_deco(out, now)
+        self._save_devices(now)
+
+    def _save_devices(self, now: float) -> None:
+        if now - self._devices_saved_at >= DEVICES_SAVE_S:
+            self._devices_saved_at = now
+            save_json(os.path.join(self.data_dir, "devices.json"), self.devices.export(now))
 
     def client_name(self, c: dict) -> str:
         """Nazwa z opcji device_names (po IP albo MAC), inaczej z Deco."""
@@ -850,6 +861,7 @@ class Monitor:
             if now - self.hex_slow_at >= HEX_SLOW_EVERY_S:
                 self.hex_slow = self.hex.read_slow()
                 self.hex_slow_at = now
+                self.devices.update_router(self.hex_slow.get("clients", []), self.lan_arp(), now)
         except HexError as exc:
             self.hex_fails += 1
             if self.hex_fails == 3:
@@ -867,6 +879,11 @@ class Monitor:
             self.emit("hex_reboot", f"{self.hex_name}: restart", "problem", boot, {"name": self.hex_name})
         if self.hex_links:
             self._hex_wan(prev, st, now)
+
+    def lan_arp(self) -> list:
+        """Adresy, z którymi router ostatnio rozmawiał w sieci domowej (bez portów łączy internetu)."""
+        wan = {iface for iface, _ in self.hex_links}
+        return [a for a in self.hex_slow.get("arp", []) if a["mac"] and a["iface"] not in wan and a["status"] in ARP_ALIVE]
 
     def _hex_rates(self, st: dict, now: float) -> None:
         old, dt = (self.hex_state or {}).get("ifaces", {}), now - self.hex_at
@@ -1320,6 +1337,12 @@ class Monitor:
                 continue  # przy niedziałającym client_list przerwa na wykresie zamiast starej wartości
             if self.values.get(k) is not None:
                 sample[short] = self.values[k]
+        if self.hex_state and self.hex_fails == 0:
+            sample["w"] = {n: [i["rx"], i["tx"]] for n, i in self.hex_state["ifaces"].items()
+                           if n in dict(self.hex_links) and None not in (i["rx"], i["tx"])}
+            for value, short in ((self.hex_state["cpu"], "hc"), (self.hex_slow.get("temp"), "ht")):
+                if value is not None:
+                    sample[short] = value
         self.store.append_metric(sample)
         if self.extlogs.last_at:
             self.status["logi"] = datetime.fromtimestamp(self.extlogs.last_at).isoformat(timespec="seconds")

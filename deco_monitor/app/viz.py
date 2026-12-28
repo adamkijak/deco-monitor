@@ -1,10 +1,10 @@
-"""Dane do wykresów panelu: pasy osi czasu, serie pomiarów, statystyka dzienna."""
+"""Oś czasu panelu: pasy z odcinkami i punktami ze zdarzeń."""
 
 from __future__ import annotations
 
 import time
 from collections import OrderedDict
-from datetime import datetime, timedelta
+from datetime import datetime
 
 
 def _ts(iso: str) -> float:
@@ -190,58 +190,3 @@ def timeline(store, mon, hours: float, start: float | None = None, end: float | 
            and (ln["group"] != "switch" and (ln["group"] != "lte" or link_names) or ln["intervals"])
            and (not compact or ln["intervals"] or ln["points"] or ln["group"] == "wan")]
     return {"from": since, "to": now, "lanes": out}
-
-
-def metrics(store, hours: float, max_points: int = 400) -> dict:
-    now = time.time()
-    since = now - hours * 3600
-    rows = store.metrics_since(since)
-    bucket = max(30.0, hours * 3600 / max_points)
-    series: dict = {}
-    sys_series = {"cpu": [], "mem": [], "cw": [], "cl": []}
-    buckets: "OrderedDict[int, list]" = OrderedDict()
-    for r in rows:
-        buckets.setdefault(int(r["t"] // bucket), []).append(r)
-    for b, items in buckets.items():
-        t = (b + 0.5) * bucket
-        per: dict = {}
-        for r in items:
-            for key, (avg, mx, loss) in (r.get("p") or {}).items():
-                acc = per.setdefault(key, [[], [], []])
-                if avg is not None:
-                    acc[0].append(avg)
-                if mx is not None:
-                    acc[1].append(mx)
-                if loss is not None:
-                    acc[2].append(loss)
-        for key, (avgs, mxs, losses) in per.items():
-            series.setdefault(key, []).append([
-                round(t), round(sum(avgs) / len(avgs), 1) if avgs else None,
-                max(mxs) if mxs else None, max(losses) if losses else None,
-            ])
-        for k in sys_series:
-            vals = [r[k] for r in items if r.get(k) is not None]
-            if vals:
-                sys_series[k].append([round(t), round(sum(vals) / len(vals), 1)])
-    return {"from": since, "to": now, "bucket": bucket, "ping": series, "sys": sys_series}
-
-
-def daily(store, days: int) -> list:
-    start = (datetime.now() - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
-    keys = {"incidents": 0, "wan_link_down": 0, "internet_offline": 0, "ping_internet": 0,
-            "backhaul_radio_start": 0, "clients_kicked": 0, "wifi_mass_disconnect": 0}
-    out = OrderedDict(((start + timedelta(days=i)).strftime("%Y-%m-%d"), dict(keys)) for i in range(days))
-    for e in store.events_since(start.timestamp()):
-        day = e.get("time", "")[:10]
-        if day not in out:
-            continue
-        typ = e.get("type")
-        if typ == "ping_down" and (e.get("data") or {}).get("kind") == "internet":
-            out[day]["ping_internet"] += 1
-        elif typ in keys:
-            out[day][typ] += 1
-    for inc in store.incidents_since(start.timestamp()):
-        day = inc.get("start", "")[:10]
-        if day in out:
-            out[day]["incidents"] += 1
-    return [{"day": d, **v} for d, v in out.items()]

@@ -1,5 +1,16 @@
 # Zmiany
 
+## 1.7.0
+
+- **Zakładka „Urządzenia”**: wszystko, co jest w sieci, z nazwą, miejscem (węzeł Deco i pasmo albo kabel), ruchem
+  teraz i czasem ostatniego kontaktu. Łączy dzierżawy DHCP i ARP z routera MikroTik z listą klientów Deco, więc widać
+  też urządzenia uśpione i nieobecne. Filtry (węzeł, kabel, nieobecne, bez nazwy) i wyszukiwanie po nazwie, IP i MAC.
+- **Statystyki**: ruch przez każde łącze internetu, dane dzień po dniu, pakiet łącza zapasowego (`backup_used`,
+  `backup_limit_gb`), procesor i temperatura routera. Nowy zakres 30 dni, też na osi czasu.
+- **Mapa: wynegocjowana prędkość nad każdym portem switcha** (1G, 100M; „½” = half duplex).
+- Zakresy 7 i 30 dni są liczone z sum półgodzinnych, więc nie obciążają pamięci Home Assistant.
+- Poprawka: ruch klientów Deco jest w kb/s. Mapa podpisywała te liczby jako kB/s, czyli 8 razy za dużo.
+
 ## 1.6.1
 
 - Poprawka: na mapie ping drugiego i kolejnych adapterów MoCA miał adres zamiast nazwy (błąd z 1.6.0).

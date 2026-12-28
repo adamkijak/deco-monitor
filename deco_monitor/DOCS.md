@@ -91,10 +91,11 @@ potem Uruchom. Jeśli używasz starego dodatku *Deco Syslog Bridge* – odinstal
 | `hex_host`, `hex_username`, `hex_password` | Router MikroTik z RouterOS 7 (REST przez HTTP). Pusty host = bez routera. Tylko odczyt, konto: niżej „Router MikroTik”. |
 | `hex_name`, `hex_interval` | Nazwa na mapie; co ile sekund czytać stan (domyślnie 10). Port switcha opisany tą samą nazwą jest na mapie portem do routera. |
 | `hex_wan` | Łącza internetu `interfejs=nazwa`, pierwsze = główne (np. `ether3=Światłowód`, `ether4=Zapas 4G`). |
+| `backup_used`, `backup_limit_gb` | Pakiet danych łącza zapasowego w „Statystykach”: szablon HA zwracający zużyte GB (np. `{{ states('sensor.modem_dane') }}`) i wielkość pakietu w GB. |
 | `log_from`, `log_sources`, `log_events` | Logi innych urządzeń, niżej „Logi innych urządzeń”. |
 | `map_nodes` | Elementy mapy pod switchem, niżej „Mapa”. Puste = same węzły Deco. |
 | `map_details` | Wartości z HA na mapie, niżej „Mapa”. |
-| `device_names` | Nazwy urządzeń na mapie: `adres IP=nazwa` albo `MAC=nazwa`. Bez wpisu: nazwa z Deco. |
+| `device_names` | Nazwy urządzeń: `adres IP=nazwa` albo `MAC=nazwa` (MAC dla urządzeń ze zmiennym adresem). Bez wpisu: nazwa z Deco, potem opis dzierżawy z routera i nazwa, którą podaje urządzenie. |
 | `moca_host`, `moca_username`, `moca_password` | Panel adaptera MoCA (Kiwee: 192.168.144.200, `admin`/`maxlinear`). Pusty host = bez MoCA. Tylko odczyt. Kilka adapterów: adresy po przecinku (`192.168.144.200, 192.168.144.201`); pierwszy daje stan sieci i PHY, z każdego są liczniki jego portu Ethernet i ping. Fabrycznie wszystkie Kiwee mają 192.168.144.200 i odpowiada tylko jeden, więc drugiemu trzeba zmienić adres w panelu (Device Setup, Static IP) i zrestartować go. |
 | `moca_interval`, `moca_phy_min` | Co ile sekund czytać stan; próg PHY (Mb/s), poniżej którego jest ostrzeżenie. |
 | `moca_err_warn` | Próg ostrzeżenia o błędnych ramkach portu Ethernet adaptera: tyle błędnych i odrzuconych ramek w 15 min (domyślnie 10). Mniej = jedno podsumowanie na godzinę jako informacja. `1` = ostrzeżenie przy każdej błędnej ramce. |
@@ -242,9 +243,13 @@ Dwa miejsca, oba pojawiają się same po starcie dodatku:
 
 - **Mapa**: cała sieć według pięter, aktywne łącze internetu, stan i szczegóły każdego elementu, urządzenia przy
   węzłach Deco (kabel = linia ciągła, radio = kropki, kolor = stan).
-- **Statystyki**: kafelki stanu (internet, kabel WAN, incydenty dziś, ping, obciążenie Deco), opóźnienie ping
+- **Urządzenia**: wszystkie urządzenia z miejscem, pasmem, ruchem teraz i czasem ostatniego kontaktu. Pełna lista wymaga
+  routera MikroTik (bez niego są tylko klienci Deco). „Kabel do switcha” to urządzenie, z którym router stale rozmawia,
+  a Deco go nigdy nie widziało; po instalacji ustala się to po ok. 15 min.
+- **Statystyki**: kafelki stanu (internet, kabel WAN, incydenty dziś, ping, obciążenie Deco), ruch przez łącza internetu,
+  dane dzień po dniu, pakiet łącza zapasowego, procesor i temperatura routera, opóźnienie ping
   z podglądem wartości pod kursorem, strata pakietów, CPU/RAM Deco, liczba klientów, problemy dzień po dniu (14 dni).
-- **Incydenty**: **oś czasu** całej sieci (1 h / 6 h / 24 h / 7 dni) z pasami dla internetu, kabla, łącza zapasowego,
+- **Incydenty**: **oś czasu** całej sieci (1 h / 6 h / 24 h / 7 dni / 30 dni) z pasami dla internetu, kabla, łącza zapasowego,
   każdego pingu, każdej satelity i portów switcha: zielony = działa, czerwony = zanik, pomarańczowy = praca awaryjna
   (np. satelita na radiu zamiast kabla). Pod nią lista incydentów, każdy z powiększoną osią i logami wszystkich
   urządzeń z tego czasu, albo wszystkie zdarzenia (filtr, wyszukiwanie).

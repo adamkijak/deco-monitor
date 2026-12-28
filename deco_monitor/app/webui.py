@@ -6,10 +6,13 @@ import json
 import logging
 import os
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import devices
 import netmap
+import stats
 import viz
 from noise import NOISE_RE, is_important
 from store import valid_source
@@ -60,9 +63,11 @@ def start_webui(mon, port: int) -> None:
                     end = float(q["to"]) if q.get("to") else None
                     return self._json(viz.timeline(store, mon, hours, start, end, q.get("compact") == "1"))
                 if route == "metrics":
-                    return self._json(viz.metrics(store, hours))
+                    return self._json({**mon.stats.metrics(hours, mon.hex_links), "usage": stats.usage(mon, time.time())})
+                if route == "devices":
+                    return self._json(devices.build(mon, time.time()))
                 if route == "daily":
-                    return self._json(viz.daily(store, min(int(q.get("days", 14)), 90)))
+                    return self._json(mon.stats.daily(min(int(q.get("days", 14)), 31), mon.hex_links))
                 if route == "log_range":
                     lines = store.read_range(float(q["from"]), float(q["to"]), 6000)
                     total = len(lines)

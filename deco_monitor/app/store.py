@@ -218,22 +218,26 @@ class Store:
         with self._lock, open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(sample, separators=(",", ":")) + "\n")
 
-    def metrics_since(self, since_ts: float) -> list:
-        out = []
-        day = datetime.fromtimestamp(since_ts).replace(hour=0, minute=0, second=0, microsecond=0)
-        while day.timestamp() <= time.time():
-            path = os.path.join(self.metrics_dir, f"metrics-{day:%Y-%m-%d}.jsonl")
-            if os.path.exists(path):
-                with self._lock, open(path, encoding="utf-8") as fh:
-                    for line in fh:
-                        try:
-                            m = json.loads(line)
-                        except ValueError:
-                            continue
-                        if m.get("t", 0) >= since_ts:
-                            out.append(m)
-            day = datetime.fromtimestamp(day.timestamp() + 86400 + 3600).replace(hour=0)
-        return out
+    def _metrics_path(self, day: str) -> str:
+        return os.path.join(self.metrics_dir, f"metrics-{day}.jsonl")
+
+    def metrics_size(self, day: str) -> int:
+        try:
+            return os.path.getsize(self._metrics_path(day))
+        except OSError:
+            return 0
+
+    def metrics_day(self, day: str):
+        """Kolejne próbki dnia, bez wczytywania całego pliku. Niedokończona linia jest pomijana."""
+        try:
+            with open(self._metrics_path(day), encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        yield json.loads(line)
+                    except ValueError:
+                        continue
+        except FileNotFoundError:
+            return
 
     # -- sprzątanie ------------------------------------------------------------
     def cleanup(self) -> None:

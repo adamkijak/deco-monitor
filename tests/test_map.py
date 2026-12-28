@@ -41,7 +41,12 @@ class FakeRouter(BaseHTTPRequestHandler):
             {"active": "true", "distance": "1", "immediate-gw": "10.0.0.1%ether4", "routing-table": "sonda"}],
         "/rest/system/health": [{"name": "voltage", "value": "11.6"}, {"name": "board-temperature1", "value": "30"}],
         "/rest/ip/dhcp-client": [{"interface": "ether3", "address": "203.0.113.25/21", "status": "bound"}],
-        "/rest/ip/dhcp-server/lease": [{"status": "bound"}, {"status": "waiting"}, {"status": "bound"}],
+        "/rest/ip/dhcp-server/lease": [
+            {"address": "10.0.0.21", "mac-address": "AA:00:00:00:00:01", "status": "bound", "last-seen": "5m3s",
+             "dynamic": "false", "host-name": "tv", "comment": "rez: Telewizor"},
+            {"address": "10.0.0.5", "mac-address": "AA:00:00:00:00:05", "status": "waiting", "last-seen": "never"},
+            {"address": "10.0.0.30", "mac-address": "AA:00:00:00:00:30", "status": "bound", "last-seen": "1h", "dynamic": "true"}],
+        "/rest/ip/arp": [{"address": "10.0.0.5", "mac-address": "AA:00:00:00:00:05", "interface": "bridge", "status": "reachable"}],
     }
 
     def log_message(self, *a):
@@ -72,7 +77,11 @@ class HexApiTest(unittest.TestCase):
         self.assertEqual((st["cpu"], st["version"], st["model"], st["active"]), (2, "7.24.8", "hEX S", "ether3"))
         self.assertEqual(st["ifaces"]["ether3"], {"running": True, "rx": 1000, "tx": 2000})
         self.assertFalse(st["ifaces"]["ether4"]["running"])
-        self.assertEqual(slow, {"temp": 30, "wan_ip": {"ether3": "203.0.113.25"}, "leases": 2})
+        self.assertEqual((slow["temp"], slow["wan_ip"], slow["leases"]), (30, {"ether3": "203.0.113.25"}, 2))
+        self.assertEqual(slow["clients"][0], {"ip": "10.0.0.21", "mac": "AA:00:00:00:00:01", "host": "tv", "fixed": True,
+                                              "comment": "rez: Telewizor", "bound": True, "seen_s": 303})
+        self.assertEqual([(c["fixed"], c["bound"], c["seen_s"]) for c in slow["clients"][1:]], [(True, False, None), (False, True, 3600)])
+        self.assertEqual(slow["arp"], [{"ip": "10.0.0.5", "mac": "AA:00:00:00:00:05", "iface": "bridge", "status": "reachable"}])
         route = next(q for p, q in FakeRouter.calls if p == "/rest/ip/route")
         self.assertEqual(route["dst-address"], ["0.0.0.0/0"])
 

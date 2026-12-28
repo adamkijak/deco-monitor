@@ -93,7 +93,7 @@ class HexRouter:
         }
 
     def read_slow(self) -> dict:
-        """Rzadziej: temperatura, adresy z DHCP dostawcy, liczba dzierżaw."""
+        """Rzadziej: temperatura, adresy z DHCP dostawcy, urządzenia (dzierżawy i ARP)."""
         temp = None
         for h in self.get("system/health"):
             if "temperature" in str(h.get("name")) and temp is None:
@@ -101,5 +101,15 @@ class HexRouter:
         wan = {c.get("interface"): str(c.get("address") or "").split("/")[0]
                for c in self.get("ip/dhcp-client", {".proplist": "interface,address,status"})
                if c.get("status") == "bound"}
-        leases = self.get("ip/dhcp-server/lease", {".proplist": "status"})
-        return {"temp": temp, "wan_ip": wan, "leases": sum(1 for x in leases if x.get("status") == "bound")}
+        leases = self.get("ip/dhcp-server/lease",
+                          {".proplist": "address,mac-address,status,last-seen,dynamic,host-name,comment"})
+        arp = self.get("ip/arp", {".proplist": "address,mac-address,interface,status"})
+        return {
+            "temp": temp, "wan_ip": wan, "leases": sum(1 for x in leases if x.get("status") == "bound"),
+            "clients": [{"ip": x.get("address") or "", "mac": x.get("mac-address") or "", "host": x.get("host-name") or "",
+                         "comment": x.get("comment") or "", "fixed": x.get("dynamic") != "true",
+                         "bound": x.get("status") == "bound",
+                         "seen_s": parse_uptime(x.get("last-seen"))} for x in leases],
+            "arp": [{"ip": x.get("address") or "", "mac": x.get("mac-address") or "", "iface": x.get("interface") or "",
+                     "status": x.get("status") or ""} for x in arp],
+        }

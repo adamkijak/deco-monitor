@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 from datetime import datetime
 
+import devices
 from mqtt_pub import slugify
 
 CLIENTS_MAX_AGE_S = 600  # starszej listy klientów nie pokazujemy jako bieżącej
@@ -199,6 +200,7 @@ def _deco(mon, cfg, node, stats, now) -> None:
     fresh = now - mon.node_clients_ok < CLIENTS_MAX_AGE_S and cfg["deco"] in mon.node_clients
     clients = _clients(mon, cfg["deco"]) if fresh and node["state"] != "bad" else []
     node["clients"] = clients
+    node["deco"] = cfg["deco"]  # filtr w zakładce Urządzenia
     node["radio"] = not info["master"] and not info["wired"]
     if node["state"] == "bad":
         node["sub"] = "brak"
@@ -321,6 +323,6 @@ def build(mon, now: float | None = None) -> dict:
     return {
         "now": now, "status": _status(mon, links, router, switch, nodes, now),
         "links": links, "router": router, "switch": switch, "nodes": nodes, "floors": floors,
-        "tiles": {"wifi": mon.values.get("clients_wifi"), "incident_active": bool(mon.values.get("incident_active")),
+        "tiles": {"devices": devices.online_count(mon, now), "incident_active": bool(mon.values.get("incident_active")),
                   "last_incident": last[0]["start"] if last else None},
     }

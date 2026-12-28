@@ -74,6 +74,11 @@ pre.log{margin:0;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break
 pre.log .err{color:var(--bad)}pre.log .warn{color:var(--warn)}pre.log .hit{background:color-mix(in srgb,var(--info) 20%,transparent)}
 pre.log .noise{opacity:.45}pre.log .ext{background:color-mix(in srgb,var(--info) 12%,transparent)}
 .seg button{min-height:34px}
+.devt td:last-child,.devt th:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.devt td .muted{display:block;font-size:12.5px}
+.devt td:first-child{overflow-wrap:anywhere}.devt tr.off td{color:var(--muted)}#devf .btn{min-height:38px}
+.btn[aria-pressed=true]{background:var(--info);border-color:var(--info);color:#fff}
+.meter{height:14px;border-radius:7px;background:var(--lane);overflow:hidden;margin:10px 0 6px}.meter i{display:block;height:100%;background:var(--info)}.meter.warn i{background:var(--warn)}.meter.bad i{background:var(--bad)}
+#usage dl{margin:12px 0 0;display:grid;grid-template-columns:auto auto;gap:4px 16px}#usage dt{color:var(--muted)}#usage dd{margin:0;text-align:right}
 a{color:var(--info)}.empty{color:var(--muted);padding:18px 0;text-align:center}
 .sub-h{font-weight:600;margin:12px 0 4px}table.devs td,table.devs th{padding:4px 8px}
 details.logx{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
@@ -103,6 +108,7 @@ tr.evr{cursor:pointer}tr.evr:hover td{background:var(--lane)}tr.det td{backgroun
 .nd[aria-pressed=true]{box-shadow:0 0 0 3px var(--info)}.nd.sw{justify-content:flex-start;padding-top:6px}
 .nd i{position:absolute;bottom:5px;width:20px;height:16px;border-radius:3px;font:600 12px/16px system-ui,sans-serif;background:var(--band);color:var(--muted);margin-left:-12px}
 .nd i.on{background:var(--ok);color:var(--card)}
+.nd em{position:absolute;bottom:22px;width:44px;margin-left:-24px;font:600 11.5px/14px system-ui,sans-serif;color:var(--fg);text-align:center}
 .flow{animation:flow 1.1s linear infinite}@keyframes flow{to{stroke-dashoffset:-22}}
 @media(prefers-reduced-motion:reduce){.flow{animation:none}}
 #det h2{font-size:20px;line-height:1.2;margin:0 0 4px}#det h3{font-size:15px;margin:16px 0 4px}#det{font-size:15px}
@@ -119,7 +125,7 @@ nav button{min-height:44px}:focus-visible{outline:3px solid var(--info);outline-
 <header><div class="hwrap">
   <div class="state" id="state" role="status"><i></i><div><h1>Sieć domowa</h1><b id="st-title">ładowanie…</b><p id="st-text"></p></div></div>
   <nav>
-    <button data-tab="map" class="on">Mapa</button><button data-tab="ch">Statystyki</button>
+    <button data-tab="map" class="on">Mapa</button><button data-tab="dev">Urządzenia</button><button data-tab="ch">Statystyki</button>
     <button data-tab="inc">Incydenty</button><button data-tab="log">Logi</button>
   </nav>
 </div></header>
@@ -129,9 +135,21 @@ nav button{min-height:44px}:focus-visible{outline:3px solid var(--info);outline-
   <div class="maprow"><div id="map"></div><div class="card" id="det" aria-live="polite"></div></div>
 </section>
 
+<section id="tab-dev" class="hidden"><div class="card">
+  <div class="bar"><input type="search" id="devq" placeholder="Szukaj nazwy, adresu albo MAC" aria-label="Szukaj urządzenia"></div>
+  <div class="bar" id="devf"></div><div class="small muted" id="devinfo"></div>
+  <table class="devt"><thead><tr><th>Urządzenie</th><th>Gdzie jest</th><th>Ruch teraz</th></tr></thead><tbody id="devs"></tbody></table>
+</div></section>
+
 <section id="tab-ch" class="hidden">
   <div class="kpis" id="kpis"></div>
-  <div class="card"><div class="ch"><h2>Opóźnienie ping</h2><div class="seg" data-range="ch"></div></div>
+  <div class="bar"><div class="seg" data-range="ch"></div></div>
+  <div class="card" id="wanbox"><div class="ch"><h2>Ruch przez internet</h2><span class="small muted" id="wansum"></span></div>
+    <div id="c-wan"></div><div class="legend" id="lg-wan"></div></div>
+  <div class="two" id="usebox">
+    <div class="card"><div class="ch"><h2>Dane dzień po dniu</h2><span class="small muted">pobrane i wysłane, GB</span></div><div id="c-gb"></div><div class="legend" id="lg-gb"></div></div>
+    <div class="card" id="usage"></div></div>
+  <div class="card"><div class="ch"><h2>Opóźnienie ping</h2></div>
     <div id="c-rtt"></div><div class="legend" id="lg-rtt"></div></div>
   <div class="card"><div class="ch"><h2>Strata pakietów</h2><span class="small muted">maksimum w przedziale</span></div>
     <div id="c-loss"></div></div>
@@ -139,6 +157,7 @@ nav button{min-height:44px}:focus-visible{outline:3px solid var(--info);outline-
     <div class="card"><div class="ch"><h2>Główne Deco: CPU i RAM</h2></div><div id="c-sys"></div></div>
     <div class="card"><div class="ch"><h2>Klienci</h2></div><div id="c-cl"></div></div>
   </div>
+  <div class="card" id="hexbox"><div class="ch"><h2 id="hexname">Router</h2></div><div id="c-hex"></div><div class="legend" id="lg-hex"></div></div>
   <div class="card"><div class="ch"><h2>Problemy dzień po dniu</h2><span class="small muted">ostatnie 14 dni</span></div>
     <div id="c-daily"></div><div class="legend" id="lg-daily"></div></div>
 </section>
@@ -196,7 +215,7 @@ function svgEl(tag,attrs,parent){const el=document.createElementNS(NS,tag);
 function hover(el,html){el.style.cursor="default";el.addEventListener("mousemove",e=>showTip(e,html));el.addEventListener("mouseleave",hideTip)}
 
 /* ---------- zakresy czasu ---------- */
-const RANGES=[[1,"1 h"],[6,"6 h"],[24,"24 h"],[168,"7 dni"]];
+const RANGES=[[1,"1 h"],[6,"6 h"],[24,"24 h"],[168,"7 dni"],[720,"30 dni"]];
 const range={tl:24,ch:24};
 document.querySelectorAll(".seg[data-range]").forEach(seg=>{const k=seg.dataset.range;
   seg.innerHTML=RANGES.map(([h,l])=>`<button data-h="${h}" class="${h===range[k]?"on":""}">${l}</button>`).join("");
@@ -299,7 +318,7 @@ function drawDaily(el,rows){el.innerHTML="";const W=el.clientWidth||900,H=200,L=
     b.onclick=()=>{dailyOff.has(k)?dailyOff.delete(k):dailyOff.add(k);drawDaily(el,rows)};lg.appendChild(b)}}
 
 /* ---------- mapa sieci (model z api/map; układ liczony z danych) ---------- */
-let M=null,sel=null,allClients=false;
+let M=null,sel=null;
 const nodeById=id=>M.links.find(x=>x.id===id)||[M.router,M.switch,...M.nodes].find(x=>x&&x.id===id);
 function elbow(x1,y1,x2,y2){const dx=x2-x1;if(Math.abs(dx)<14)return `M${x1} ${y1}V${y2}`;
   const m=(y1+y2)/2,r=Math.min(10,Math.abs(dx)/2),z=Math.sign(dx);
@@ -315,14 +334,17 @@ function layout(m,W){
   const total=Math.max(1,groups.reduce((a,g)=>a+g.span,0)),col=W/total,bw=Math.min(col-7,150),x={};let at=0;
   groups.forEach(g=>{Object.values(g.rows).forEach(r=>r.forEach((n,j)=>x[n.id]=(at+(j+.5)*g.span/r.length)*col));at+=g.span});
   return {x,bw,rows:[...new Set([...info.values()].map(i=>i.row))].sort((a,b)=>a-b),row:n=>info.get(n).row}}
+/* wynegocjowana prędkość portu: 1G, 100M; "½" = half duplex */
+const speed=p=>(p.mbps>=1000?p.mbps/1000+"G":p.mbps+"M")+(/half/i.test(p.link)?"½":"");
+const rate=v=>v>=1000?`${(v/1000).toFixed(1).replace(".",",")} Mb/s`:`${v} kb/s`;
 function drawMap(){const el=$("#map"),W=el.clientWidth;if(!W||!M)return;const m=M,narrow=W<560,BH=52,L=layout(m,W),P={};
   const lw=Math.min(W/m.links.length*.92,230),sw=narrow?W-16:Math.min(W*.64,560),sl=(W-sw)/2,px=p=>sl+sw*(p-.5)/8;
   let y=42;m.links.forEach((l,i)=>P[l.id]=[W*(i+.5)/m.links.length,y,lw,BH]);
   const hx=m.switch?.uplink?px(m.switch.uplink):W/2;let top=y+48;
   if(m.router){y+=98;P.router=[hx,y,Math.min(W*.42,210),BH]}
-  if(m.switch){y+=m.router?100:98;P.switch=[W/2,y,sw,66]}
+  if(m.switch){y+=m.router?106:104;P.switch=[W/2,y,sw,78]}
   const bands={};let prev=null;
-  L.rows.forEach(r=>{const f=Math.floor(r/10);y+=prev===null?(m.switch?110:98):Math.floor(prev/10)===f?92:112;
+  L.rows.forEach(r=>{const f=Math.floor(r/10);y+=prev===null?(m.switch?116:98):Math.floor(prev/10)===f?92:112;
     (bands[f]??=[y-(prev===null?0:56),0,y])[1]=y+48;prev=r;
     m.nodes.filter(n=>L.row(n)===r).forEach(n=>P[n.id]=[L.x[n.id],y,L.bw,BH])});
   const f0=L.rows.length?Math.floor(L.rows[0]/10):0;if(bands[f0])bands[f0][0]=top;
@@ -355,30 +377,29 @@ function drawMap(){const el=$("#map"),W=el.clientWidth;if(!W||!M)return;const m=
   const focus=document.activeElement?.dataset?.id;
   el.innerHTML=Object.values(bands).map(([a,b])=>`<div class="band" style="top:${a}px;height:${b-a}px"></div>`).join("")+`<svg aria-hidden="true">${svg}</svg>`+floors
     +m.links.map(l=>box(l,"")).join("")+(m.router?box(m.router,""):"")
-    +(m.switch?box(m.switch,"sw",m.switch.ports.map(p=>`<i class="${p.up?"on":""}" style="left:${px(p.port)-sl}px">${p.port}</i>`).join("")):"")
+    +(m.switch?box(m.switch,"sw",m.switch.ports.map(p=>`${p.up?`<em style="left:${px(p.port)-sl}px" title="port ${p.port}: ${esc(p.link)}">${speed(p)}</em>`:""}<i class="${p.up?"on":""}" style="left:${px(p.port)-sl}px">${p.port}</i>`).join("")):"")
     +m.nodes.map(n=>box(n,"m")).join("");
   if(focus)$("#nd-"+focus)?.focus({preventScroll:true})}
-function drawDetails(){const n=nodeById(sel);if(!n)return;const kb=v=>v>=1000?`${(v/1000).toFixed(1).replace(".",",")} MB/s`:`${v} kB/s`;
-  const c=n.clients||[],shown=allClients?c:c.slice(0,6);
+function drawDetails(){const n=nodeById(sel);if(!n)return;const c=n.clients||[],shown=c.slice(0,6);
   $("#det").innerHTML=`<h2>${esc(n.title)}</h2><span class="tag ${n.state}">${esc(n.state_text)}</span>
    <dl>${n.details.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("")}</dl>`
    +(n.ports?.length?`<h3>Porty</h3><table><thead><tr><th>Port</th><th>Łącze</th><th>Pakiety/s</th></tr></thead><tbody>${n.ports.map(p=>
      `<tr><td>${p.port}. ${esc(p.label||(p.up?"bez opisu":"wolny"))}</td><td>${p.up?esc(p.link):"–"}${p.bad?`<br><span class="muted small">błędne ramki: ${p.bad}</span>`:""}</td><td>${p.up?Math.round(p.rate||0):""}</td></tr>`).join("")}</tbody></table>`:"")
    +(c.length?`<h3>Podłączone teraz: ${c.length}</h3><table><tbody>${shown.map(x=>`<tr><td>${esc(x.name)}<div class="muted small">${esc(x.ip)}</div></td><td class="muted">${esc(x.band)}</td>
-     <td>${x.down+x.up?kb(x.down+x.up):""}</td></tr>`).join("")}</tbody></table>`:"")
-   +`<div class="acts">${c.length>6?`<button class="btn" data-act="all">${allClients?"Pokaż mniej":`Pokaż wszystkie (${c.length})`}</button>`:""}${n.log!=null?`<button class="btn" data-act="log">Pokaż log</button>`:""}</div>`}
+     <td>${x.down+x.up?rate(x.down+x.up):""}</td></tr>`).join("")}</tbody></table>`:"")
+   +`<div class="acts">${c.length?`<button class="btn" data-act="dev">Wszystkie urządzenia</button>`:""}${n.log!=null?`<button class="btn" data-act="log">Pokaż log</button>`:""}</div>`}
 function drawTiles(){const t=M.tiles,act=M.links.find(l=>l.active),bk=M.links.find(l=>!l.active&&l.state!=="bad");
   const when=t.last_incident?`${t.last_incident.slice(8,10)}.${t.last_incident.slice(5,7)}`:"brak";
   $("#tiles").innerHTML=[["Internet",act?act.name:"brak",act?.id||M.links[0].id],["Zapas",bk?bk.state_text:M.links.length>1?"używany":"brak",(M.links[1]||M.links[0]).id],
-    ["Urządzenia Wi-Fi",t.wifi??"–",M.nodes.find(n=>n.clients)?.id||""],["Ostatni incydent",t.incident_active?"trwa":when,"inc"]]
+    ["Urządzenia w sieci",t.devices??"–","dev"],["Ostatni incydent",t.incident_active?"trwa":when,"inc"]]
     .map(([a,b,c])=>`<button data-go="${c}"><span>${a}</span><b>${esc(b)}</b></button>`).join("")}
-function pick(id,scroll){if(!nodeById(id))return;sel=id;allClients=false;drawMap();drawDetails();
+function pick(id,scroll){if(!nodeById(id))return;sel=id;drawMap();drawDetails();
   if(scroll&&innerWidth<=900)$("#det").scrollIntoView({block:"nearest",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"})}
 function mapView(){if(!nodeById(sel)){const bad=[...M.links,M.router,M.switch,...M.nodes].find(n=>n&&n.state==="bad");sel=(bad||M.router||M.links[0]).id}
   drawTiles();drawMap();drawDetails()}
 $("#map").onclick=e=>{const b=e.target.closest(".nd");if(b)pick(b.dataset.id,true)};
-$("#tiles").onclick=e=>{const g=e.target.closest("button")?.dataset.go;if(g==="inc")go("inc");else if(g)pick(g,true)};
-$("#det").onclick=async e=>{const a=e.target.closest("button")?.dataset.act;if(a==="all"){allClients=!allClients;drawDetails()}
+$("#tiles").onclick=e=>{const g=e.target.closest("button")?.dataset.go;if(g==="inc"||g==="dev")go(g);else if(g)pick(g,true)};
+$("#det").onclick=async e=>{const a=e.target.closest("button")?.dataset.act;if(a==="dev"){devF=nodeById(sel).deco||"";go("dev")}
   else if(a==="log"){const src=nodeById(sel).log;await sources();$("#src").value=src;$("#day").innerHTML="";go("log")}};
 
 /* ---------- przegląd ---------- */
@@ -425,10 +446,59 @@ function incidentBody(i){const s=Date.parse(i.start)/1000,e=Date.parse(i.end)/10
    <div class="zoom"></div>
    <ul class="tl">${i.timeline.map(t=>`<li class="${t.severity}"><span class="t">${t.time}</span>${esc(t.text)}</li>`).join("")}</ul>
    ${devicesTable(i.devices)}${logBlock(s-20,e+20)}`}
+/* ---------- urządzenia ---------- */
+let DV=null,devF="",devOpen=new Set();
+const ago=(t,now)=>{const d=new Date(t*1000),n=new Date(now*1000);return d.toDateString()===n.toDateString()?`dziś ${hm(t)}`:`${dm(t)}, ${hm(t)}`};
+function drawDevs(){const all=DV.devices,q=$("#devq").value.trim().toLowerCase(),on=d=>d.online!==false;
+  const F=[["","Wszystkie",()=>true],...DV.nodes.map(n=>[n.id,n.title,d=>d.node===n.id&&on(d)]),["@wire","Kabel i sprzęt sieci",d=>d.kind!=="client"],
+    ["@off","Teraz nieobecne",d=>!on(d)],["@new","Bez nazwy",d=>!d.named]];
+  if(!F.some(f=>f[0]===devF))devF="";
+  $("#devf").innerHTML=F.map(([k,l,f])=>[k,l,all.filter(f).length]).filter(x=>x[2]||x[0]===devF||!x[0])
+    .map(([k,l,n])=>`<button class="btn" data-f="${esc(k)}" aria-pressed="${k===devF}">${esc(l)} ${n}</button>`).join("");
+  $("#devinfo").textContent=[!DV.router?"Router nie odpowiada: brak urządzeń, których nie widzi Deco.":"",!DV.fresh?`Lista Deco nieaktualna${DV.deco_at?` (z ${ago(DV.deco_at,DV.now)})`:""}: miejsce i ruch mogą być stare.`:""].filter(Boolean).join(" ");
+  const rows=all.filter(F.find(f=>f[0]===devF)[2]).filter(d=>!q||[d.name,d.ip,d.mac,d.host,d.comment].join(" ").toLowerCase().includes(q));
+  $("#devs").innerHTML=rows.map(d=>{const open=devOpen.has(d.mac),where=d.where?esc(d.where):d.online===null?"jeszcze nie wiadomo":"nie wiadomo";
+    return `<tr class="evr ${d.online===false?"off":""}" data-mac="${esc(d.mac)}"><td>${esc(d.name)}<span class="muted">${esc(d.ip)}</span></td>
+    <td>${d.online===false?`ostatnio ${d.last?ago(d.last,DV.now):"dawno"}${d.where?`<span class="muted">${where}</span>`:""}`:`${where}${d.band?`<span class="muted">${esc(d.band)}</span>`:""}`}</td>
+    <td>${d.down+d.up?`↓ ${rate(d.down)}<br>↑ ${rate(d.up)}`:""}</td></tr>${open?`<tr class="det"><td colspan="3"><div class="kvs">${[["MAC",d.mac],["nazwa, którą podaje",d.host],["opis w routerze",d.comment],
+      ["adres IP",d.fixed==null?"":d.fixed?"stały":"z puli"],["znane od",d.first?ago(d.first,DV.now):""]].filter(x=>x[1]).map(([k,v])=>`<span class="kv"><span class="muted">${k}:</span> ${esc(v)}</span>`).join("")}</div></td></tr>`:""}`}).join("")
+    ||`<tr><td colspan="3" class="empty">Nic nie pasuje.</td></tr>`}
+async function devs(){DV=await get("api/devices");drawDevs()}
+$("#devf").onclick=e=>{const b=e.target.closest("button");if(b){devF=b.dataset.f;drawDevs()}};$("#devq").oninput=()=>DV&&drawDevs();
+$("#devs").onclick=e=>{const m=e.target.closest("tr.evr")?.dataset.mac;if(m){devOpen.has(m)?devOpen.delete(m):devOpen.add(m);drawDevs()}};
+
 /* ---------- wykresy ---------- */
+const gb=b=>{const g=b/1e9;return `${(g>=100?g.toFixed(0):g>=10?g.toFixed(1):g.toFixed(2)).replace(".",",")} GB`};
+let wanS=null,hexS=null;const gbOff=new Set();
+const keep=(old,s)=>s.map(x=>({...x,hidden:old?.find(o=>o.name===x.name)?.hidden??x.hidden}));
+function drawWan(m){$("#wanbox").classList.toggle("hidden",!m.wan.length);$("#usebox").classList.toggle("hidden",!m.wan.length);if(!m.wan.length)return;
+  wanS=keep(wanS,m.wan.flatMap((l,i)=>[["pobieranie",1],["wysyłanie",2]].map(([n,k])=>({name:`${l.name} ${n}`,color:css(PAL[i*2+k-1]),gapAfter:m.bucket*3,points:l.points.map(p=>[p[0],p[k]])}))));
+  const draw=()=>lineChart($("#c-wan"),{from:m.from,to:m.to,series:wanS,unit:"Mb/s"});legend($("#lg-wan"),wanS,draw);draw();
+  const sum=m.wan.map(l=>[l.name,l.total[0]+l.total[1]]).filter(x=>x[1]>1e6);
+  const t0=Math.min(...m.wan.flatMap(l=>l.points.slice(0,1).map(p=>p[0])));
+  $("#wansum").textContent=(sum.length?`w tym zakresie: ${sum.map(([a,b])=>`${a} ${gb(b)}`).join(", ")}`:"")+(isFinite(t0)&&t0-m.from>m.bucket*3?`, zapis od ${ago(t0,m.to)}`:"")}
+function drawGb(rows,links){const el=$("#c-gb");el.innerHTML="";rows=rows.filter(r=>r.traffic).slice(-14);
+  if(!rows.length){el.innerHTML=`<div class="empty">Zapis dopiero się zaczął.</div>`;return}
+  const W=el.clientWidth||600,H=200,B=22,T=18,L=4,vis=links.map((n,i)=>[n,i]).filter(x=>!gbOff.has(x[0])),tot=r=>vis.reduce((a,[,i])=>a+r.traffic[i][0]+r.traffic[i][1],0);
+  const top=Math.max(1e6,...rows.map(tot)),svg=svgEl("svg",{viewBox:`0 0 ${W} ${H}`,height:H},el),bw=Math.min((W-L)/rows.length,90),h=v=>v/top*(H-T-B);
+  rows.forEach((r,k)=>{let y=H-B;const x=L+k*bw+bw*.15,w=bw*.7;
+    for(const [n,i] of vis){const [d,u]=r.traffic[i],v=d+u;if(!v)continue;y-=h(v);
+      hover(svgEl("rect",{x,y,width:w,height:Math.max(h(v),1),fill:css(PAL[i*2]),rx:2},svg),`<b>${r.day}</b><br>${esc(n)}: ↓ ${gb(d)}, ↑ ${gb(u)}`)}
+    const a=svgEl("text",{x:x+w/2,y:y-4,"text-anchor":"middle"},svg);a.textContent=gb(tot(r)).replace(" GB","");
+    const b=svgEl("text",{x:x+w/2,y:H-5,"text-anchor":"middle"},svg);b.textContent=r.day.slice(8)+"."+r.day.slice(5,7)});
+  const lg=$("#lg-gb");lg.innerHTML="";links.forEach((n,i)=>{const b=document.createElement("button");b.innerHTML=`<i style="background:${css(PAL[i*2])}"></i>${esc(n)}`;
+    b.className=gbOff.has(n)?"off":"";b.onclick=()=>{gbOff.has(n)?gbOff.delete(n):gbOff.add(n);drawGb(rows,links)};lg.appendChild(b)})}
+function drawUsage(u,now){const b=u.backup,p=b?b.used/b.limit*100:0,n=x=>String(+x.toFixed(1)).replace(".",",");
+  $("#usage").innerHTML=(b?`<div class="ch"><h2>${esc(b.name)}: zużyte ${n(b.used)} z ${n(b.limit)} GB</h2></div><div class="meter ${p>=90?"bad":p>=70?"warn":""}"><i style="width:${Math.min(100,p)}%"></i></div>
+    <div class="small muted">Zostało ok. ${n(Math.max(0,b.limit-b.used))} GB, według licznika modemu.</div>`:"")
+   +(u.links.length?`<div class="sub-h">Od startu routera${u.since?` (${ago(u.since,now)})`:""}</div><dl>${u.links.map(l=>`<dt>${esc(l.name)}</dt><dd>↓ ${gb(l.down)}, ↑ ${gb(l.up)}</dd>`).join("")}</dl>`:"")}
 let rttSeries=null;
 async function charts(){const [s,m,dl,tl]=await Promise.all([get("api/status"),get(`api/metrics?hours=${range.ch}`),get("api/daily?days=14"),get(`api/timeline?hours=${range.ch}`)]);
-  TL=tl;kpis(s,dl);
+  TL=tl;kpis(s,dl);drawWan(m);drawGb(dl,m.wan.map(l=>l.name));drawUsage(m.usage,m.to);
+  const hx=m.sys.hc.length+m.sys.ht.length;$("#hexbox").classList.toggle("hidden",!hx);
+  if(hx){$("#hexname").textContent=`${M.router?.name||"Router"}: procesor i temperatura`;
+    hexS=keep(hexS,[{name:"procesor, %",color:css("--s1"),points:m.sys.hc,gapAfter:m.bucket*3},{name:"temperatura, °C",color:css("--s3"),points:m.sys.ht,gapAfter:m.bucket*3}]);
+    const d=()=>lineChart($("#c-hex"),{from:m.from,to:m.to,height:160,series:hexS});legend($("#lg-hex"),hexS,d);d()}
   const keys=Object.keys(s.pings);const prev=new Map((rttSeries||[]).map(x=>[x.key,x.hidden]));
   rttSeries=keys.map((k,i)=>({key:k,name:s.pings[k].name,color:css(PAL[i%PAL.length]),hidden:prev.has(k)?prev.get(k):s.pings[k].kind==="mesh",
     showMax:true,gapAfter:m.bucket*3,points:(m.ping[k]||[]).map(p=>[p[0],p[1],p[2]])}));
@@ -519,7 +589,7 @@ async function header(){const s=await get("api/status");
   $("#sub").textContent=`Deco Monitor ${s.version} · API Deco: ${s.status.deco}${s.status.router?` · router: ${s.status.router}`:""}${s.status.switch?` · switch: ${s.status.switch}`:""}${s.status.syslog_at?` · log Deco ${s.status.syslog_at.slice(11)}`:""}${s.status.logi?` · logi urządzeń: ostatnia linia ${when(s.status.logi)}`:""}`}
 let busy=false;
 async function refresh(){if(busy)return;busy=true;const t0=tab;try{M=await get("api/map");
-  if(tab==="map")mapView();else if(tab==="ch")await charts();else if(tab==="inc")await incView();
+  if(tab==="map")mapView();else if(tab==="dev")await devs();else if(tab==="ch")await charts();else if(tab==="inc")await incView();
   else if(tab==="log")await logv();await header()}
   catch(e){console.error(e);$("#state").className="state";$("#st-title").textContent="Panel nie ma danych";$("#st-text").textContent=e.message}finally{busy=false;if(tab!==t0)refresh()}}
 ["#evsev","#evq"].forEach(s=>$(s).oninput=evs);["#day","#onlyerr","#hidenoise"].forEach(s=>$(s).onchange=logv);

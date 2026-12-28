@@ -136,7 +136,9 @@ def summarize(inc: dict, internet_targets: set | None = None) -> dict:
                 and (kind is None or i["data"].get("kind") == kind)]
 
     backup = next((i["data"].get("to") for i in items if i["type"] == "failover_to_mobile" and i["data"].get("to")), None)
-    if backup:  # router podał nazwę łącza: ważniejsze, że dom pracował na zapasie, niż że padł link
+    if "hex_reboot" in tset:
+        cause = "Restart routera"
+    elif backup:  # router podał nazwę łącza: ważniejsze, że dom pracował na zapasie, niż że padł link
         cause = f"Internet przez {backup}"
     elif "wan_link_down" in tset:
         n = types.count("wan_link_down")
@@ -148,6 +150,8 @@ def summarize(inc: dict, internet_targets: set | None = None) -> dict:
     elif "internet_offline" in tset or (
             _all_down_at_once(all_items, set(internet_targets)) if internet_targets else pings("internet")):
         cause = "Brak internetu (kabel WAN OK)"
+    elif "rogue_dhcp" in tset:
+        cause = "Obcy serwer DHCP w sieci"
     elif pings("local"):
         cause = "Sieć lokalna niedostępna: " + ", ".join(sorted({i["data"].get("name", "?") for i in pings("local")}))
     elif "switch_port_down" in tset:
@@ -169,6 +173,9 @@ def summarize(inc: dict, internet_targets: set | None = None) -> dict:
         cause = items[0]["text"]
 
     effects = []
+    used = next((i["data"]["dane"] for i in items if i["type"] == "failover_to_wan" and i["data"].get("dane")), None)
+    if used:  # grupa "dane" z reguły log_events
+        effects.append(f"przez zapas poszło {used}")
     if "clients_kicked" in tset:
         effects.append(f"Deco wyrzuciło klientów WiFi ×{types.count('clients_kicked')}")
     if "wifi_mass_disconnect" in tset and "clients_kicked" not in tset and not devices:

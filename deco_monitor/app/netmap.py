@@ -122,7 +122,8 @@ def _links(mon, det, stats, now) -> list:
         elif active and state == "warn":
             sub = "używany teraz"
         out.append({"id": f"wan{i}", "name": name, "title": name, "state": state, "state_text": text,
-                    "active": active, "sub": sub, "details": rows + det.rows.get(name, [])})
+                    "active": active, "sub": sub, "details": rows + det.rows.get(name, []),
+                    "log": mon.log_source(name)})
     return out
 
 
@@ -134,6 +135,7 @@ def _router(mon, det, stats, now) -> dict | None:
     if mon.hex_fails >= 3 or st is None:
         dead = target is not None and target.up is False
         return {"id": "router", "name": name, "title": name, "state": "bad" if dead else "unknown",
+                "log": mon.log_source(name),
                 "state_text": "nie odpowiada" if dead else "brak odczytu", "sub": "brak odczytu",
                 "details": [["Adres", mon.hex.host]] + det.rows.get(name, [])}
     active = next((n for i, n in mon.hex_links if i == mon.wan_active), None)
@@ -150,7 +152,7 @@ def _router(mon, det, stats, now) -> dict | None:
         rows.append(["Działa od", clock(now - st["uptime"], now)])
     rows += [["System", f"RouterOS {st['version']}"], ["Adres", mon.hex.host]]
     return {"id": "router", "name": name, "title": name, "state": "ok", "state_text": "działa",
-            "sub": det.sub.get(name) or sub, "details": rows + det.rows.get(name, [])}
+            "log": mon.log_source(name), "sub": det.sub.get(name) or sub, "details": rows + det.rows.get(name, [])}
 
 
 def _switch(mon, det, stats) -> dict | None:
@@ -235,7 +237,8 @@ def _moca(mon, node, stats) -> None:
         node["sub"] = f"{num(min(mon.moca_phy.values()) / 1000)} Gb/s"
     for t in list(mon.pinger.targets.values()):
         if t.host in mon.moca_hosts and _ping_text(stats, t):
-            rows.append([f"Ping {t.name.replace('Adapter MoCA', '').strip() or t.host}", _ping_text(stats, t)])
+            mac = mon.moca_macs.get(t.host)  # cel pierwszego adaptera nie ma w nazwie, gdzie on stoi
+            rows.append([f"Ping {mon.moca_label(mac) if mac else t.host}", _ping_text(stats, t)])
     node["details"] = rows
 
 
@@ -261,8 +264,10 @@ def _nodes(mon, det, stats, switch, now) -> tuple[list, list]:
                 "state": "ok", "state_text": "działa", "sub": "", "details": [], "radio": False}
         if cfg.get("deco"):
             _deco(mon, cfg, node, stats, now)
-        elif cfg.get("moca"):
-            _moca(mon, node, stats)
+        else:
+            node["log"] = mon.log_source(name)
+            if cfg.get("moca"):
+                _moca(mon, node, stats)
         port = ports.get(cfg.get("port"))
         if port and not port["up"]:
             node.update(state="bad", state_text=f"brak linku, port {port['port']}", sub="brak linku")

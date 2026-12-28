@@ -31,7 +31,7 @@ nav{display:flex;gap:2px;margin-top:8px;overflow-x:auto}
 nav button{border:0;background:none;color:var(--muted);padding:8px 14px;font:inherit;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
 nav button.on{color:var(--fg);border-bottom-color:var(--info);font-weight:600}
 main{max-width:1280px;margin:0 auto;padding:16px}
-section.hidden,select.hidden{display:none}
+.hidden{display:none!important}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
 .card h2{font-size:14px;margin:0;font-weight:600}
 .ch{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
@@ -72,7 +72,8 @@ input,select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-ra
 input[type=search]{flex:1;min-width:180px}label{white-space:nowrap}
 pre.log{margin:0;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-all;max-height:72vh;overflow:auto}
 pre.log .err{color:var(--bad)}pre.log .warn{color:var(--warn)}pre.log .hit{background:color-mix(in srgb,var(--info) 20%,transparent)}
-pre.log .noise{opacity:.45}
+pre.log .noise{opacity:.45}pre.log .ext{background:color-mix(in srgb,var(--info) 12%,transparent)}
+.seg button{min-height:34px}
 a{color:var(--info)}.empty{color:var(--muted);padding:18px 0;text-align:center}
 .sub-h{font-weight:600;margin:12px 0 4px}table.devs td,table.devs th{padding:4px 8px}
 details.logx{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
@@ -118,8 +119,8 @@ nav button{min-height:44px}:focus-visible{outline:3px solid var(--info);outline-
 <header><div class="hwrap">
   <div class="state" id="state" role="status"><i></i><div><h1>Sieć domowa</h1><b id="st-title">ładowanie…</b><p id="st-text"></p></div></div>
   <nav>
-    <button data-tab="map" class="on">Mapa</button><button data-tab="ov">Oś czasu</button><button data-tab="ch">Wykresy</button>
-    <button data-tab="inc">Incydenty</button><button data-tab="ev">Zdarzenia</button><button data-tab="log">Logi Deco</button>
+    <button data-tab="map" class="on">Mapa</button><button data-tab="ch">Statystyki</button>
+    <button data-tab="inc">Incydenty</button><button data-tab="log">Logi</button>
   </nav>
 </div></header>
 <main>
@@ -128,18 +129,8 @@ nav button{min-height:44px}:focus-visible{outline:3px solid var(--info);outline-
   <div class="maprow"><div id="map"></div><div class="card" id="det" aria-live="polite"></div></div>
 </section>
 
-<section id="tab-ov" class="hidden">
-  <div class="kpis" id="kpis"></div>
-  <div class="card">
-    <div class="ch"><h2>Oś czasu</h2><div class="seg" data-range="tl"></div></div>
-    <div id="timeline"></div>
-    <div class="small muted" style="margin-top:6px">Zielony pas = wszystko działało · czerwony = zanik · pomarańczowy = praca awaryjna
-      (np. satelita na radiu zamiast kabla) · kropki = pojedyncze zdarzenia. Najedź, żeby zobaczyć szczegóły.</div>
-  </div>
-  <div class="card" id="lastinc"></div>
-</section>
-
 <section id="tab-ch" class="hidden">
+  <div class="kpis" id="kpis"></div>
   <div class="card"><div class="ch"><h2>Opóźnienie ping</h2><div class="seg" data-range="ch"></div></div>
     <div id="c-rtt"></div><div class="legend" id="lg-rtt"></div></div>
   <div class="card"><div class="ch"><h2>Strata pakietów</h2><span class="small muted">maksimum w przedziale</span></div>
@@ -152,20 +143,26 @@ nav button{min-height:44px}:focus-visible{outline:3px solid var(--info);outline-
     <div id="c-daily"></div><div class="legend" id="lg-daily"></div></div>
 </section>
 
-<section id="tab-inc" class="hidden"><div id="incs"></div></section>
-
-<section id="tab-ev" class="hidden">
-  <div class="bar"><select id="evsev"><option value="">wszystkie</option><option value="problem">problemy</option>
+<section id="tab-inc" class="hidden">
+  <div class="card">
+    <div class="ch"><h2>Oś czasu całej sieci</h2><div class="seg" data-range="tl"></div></div>
+    <div id="timeline"></div>
+    <div class="small muted" style="margin-top:6px">Zielony pas: wszystko działało. Czerwony: zanik. Pomarańczowy: praca awaryjna, np. internet przez zapas
+      albo satelita na radiu zamiast kabla. Kropki: pojedyncze zdarzenia. Dotknij albo najedź, żeby zobaczyć szczegóły.</div>
+  </div>
+  <div class="bar"><div class="seg" id="incmode"><button data-m="inc" class="on">Incydenty</button><button data-m="ev">Wszystkie zdarzenia</button></div>
+    <select id="evsev" class="hidden" aria-label="Waga zdarzenia"><option value="">każda waga</option><option value="problem">problemy</option>
     <option value="warning">ostrzeżenia</option><option value="info">informacje</option></select>
-    <input type="search" id="evq" placeholder="Szukaj w zdarzeniach…"></div>
-  <div class="card"><table><thead><tr><th>Czas</th><th>Waga</th><th>Zdarzenie</th></tr></thead><tbody id="evs"></tbody></table></div>
+    <input type="search" id="evq" class="hidden" placeholder="Szukaj w zdarzeniach" aria-label="Szukaj w zdarzeniach"></div>
+  <div id="incs"></div>
+  <div class="card hidden" id="evbox"><table><thead><tr><th>Czas</th><th>Waga</th><th>Zdarzenie</th></tr></thead><tbody id="evs"></tbody></table></div>
 </section>
 
 <section id="tab-log" class="hidden">
-  <div class="bar"><select id="src" title="Log głównego Deco albo satelity (satelity mają własne logi swoich radiów)"></select><select id="day"></select>
-    <input type="search" id="q" placeholder="Filtr, np. br-wan, smartip, bedroom…">
-    <label title="Wpisy rozpoznawane jako zdarzenia (WAN, internet, satelity, WiFi…) oraz błędy spoza znanej rutyny. Deco oznacza jako err także zwykłe wpisy DHCP i menedżera klientów – te są ukryte."><input type="checkbox" id="onlyerr"> tylko istotne</label>
-    <label><input type="checkbox" id="hidenoise" checked> ukryj szum modemu LTE</label>
+  <div class="bar"><select id="src" aria-label="Urządzenie"></select><select id="day" aria-label="Dzień"></select>
+    <input type="search" id="q" placeholder="Szukaj w logu" aria-label="Szukaj w logu">
+    <label class="deco" title="Wpisy rozpoznawane jako zdarzenia (WAN, internet, satelity, WiFi…) oraz błędy spoza znanej rutyny. Deco oznacza jako err także zwykłe wpisy DHCP i menedżera klientów – te są ukryte."><input type="checkbox" id="onlyerr"> tylko istotne</label>
+    <label class="deco"><input type="checkbox" id="hidenoise" checked> ukryj szum modemu LTE</label>
     <label><input type="checkbox" id="auto" checked> odświeżaj</label><a id="dl" href="#">pobierz plik</a></div>
   <div class="muted small" id="loginfo" style="margin-bottom:6px"></div>
   <div class="card"><pre class="log" id="log"></pre></div>
@@ -385,7 +382,7 @@ $("#det").onclick=async e=>{const a=e.target.closest("button")?.dataset.act;if(a
   else if(a==="log"){const src=nodeById(sel).log;await sources();$("#src").value=src;$("#day").innerHTML="";go("log")}};
 
 /* ---------- przegląd ---------- */
-let S=null,TL=null;
+let TL=null;
 function kpis(s,daily){const v=s.values,today=daily?.[daily.length-1]||{};
   const pi=Object.values(s.pings).filter(p=>p.kind==="internet");const anyDown=pi.some(p=>p.up===false);
   const avg=pi.map(p=>p.avg).filter(x=>x!=null);const lastOut=lastOutage();
@@ -401,7 +398,7 @@ function kpis(s,daily){const v=s.values,today=daily?.[daily.length-1]||{};
   ];
   $("#kpis").innerHTML=k.map(x=>`<div class="kpi ${x.c}"><div class="l">${x.l}</div><div class="v">${x.v}</div><div class="d">${x.d}</div></div>`).join("")}
 function lastOutage(){if(!TL)return null;let best=null;
-  for(const ln of TL.lanes)if(ln.name==="Internet (Deco)"||ln.name==="Kabel WAN"||(ln.group==="internet"))
+  for(const ln of TL.lanes)if(ln.group==="wan"||ln.group==="internet")
     for(const i of ln.intervals)if(!best||i[0]>best[0])best=i;
   return best?`${hm(best[0])} (${dur(best[1]-best[0])})`:null}
 /* powiększona oś czasu jednego incydentu (sekunda po sekundzie) */
@@ -414,9 +411,9 @@ function devicesTable(devs){if(!devs||!devs.length)return "";
    <td class="t">${esc(d.pierwsze||d.time||"")}${d.rozlaczenia>1?` <span class="muted">(×${d.rozlaczenia})</span>`:""}</td>
    <td>${d.wrocil_po_s!=null?`po ${d.wrocil_po_s} s`:d.back_after_s!=null?`po ${d.back_after_s} s`:d.rozlaczenia===undefined
      ?'<span class="muted" title="w chwili zdarzenia jeszcze nie wiadomo – patrz incydent">–</span>':'<span class="muted">nie wrócił w trakcie incydentu</span>'}</td></tr>`).join("")}</tbody></table>`}
-function logBlock(from,to,label){return `<details class="logx" data-from="${from}" data-to="${to}"><summary>${label||"Log Deco z tego okresu"}</summary>
+function logBlock(from,to,label){return `<details class="logx" data-from="${from}" data-to="${to}"><summary>${label||"Logi z tego okresu"}</summary>
    <div class="bar small" style="margin:6px 0"><label><input type="checkbox" class="imp"> tylko istotne</label>
-   <label><input type="checkbox" class="nz"> pokaż szum (modem LTE, IGMP, klucze WiFi)</label>
+   <label><input type="checkbox" class="nz"> pokaż szum Deco (modem LTE, IGMP, klucze WiFi)</label>
    <span class="muted cnt"></span></div><pre class="log"></pre></details>`}
 function wireLogBlocks(root){root.querySelectorAll("details.logx").forEach(d=>{if(d.dataset.wired)return;d.dataset.wired=1;
   const load=async()=>{const r=await get(`api/log_range?from=${d.dataset.from}&to=${d.dataset.to}&noise=${d.querySelector(".nz").checked?1:0}&important=${d.querySelector(".imp").checked?1:0}`);
@@ -428,19 +425,10 @@ function incidentBody(i){const s=Date.parse(i.start)/1000,e=Date.parse(i.end)/10
    <div class="zoom"></div>
    <ul class="tl">${i.timeline.map(t=>`<li class="${t.severity}"><span class="t">${t.time}</span>${esc(t.text)}</li>`).join("")}</ul>
    ${devicesTable(i.devices)}${logBlock(s-20,e+20)}`}
-let lastIncKey=null;
-async function lastIncident(list){const i=list[0];const el=$("#lastinc");
-  if(!i){el.innerHTML=`<div class="ch"><h2>Ostatni incydent</h2></div><div class="empty">Brak zarejestrowanych incydentów.</div>`;return}
-  const key=i.start+i.summary;if(key===lastIncKey&&el.querySelector(".zoom svg"))return;lastIncKey=key;
-  el.innerHTML=`<div class="ch"><h2>Ostatni incydent: ${esc(i.cause)}</h2><span class="small muted">${esc(i.start.replace("T"," "))} · ${i.duration_s} s</span></div>${incidentBody(i)}`;
-  wireLogBlocks(el);await zoomIncident(el.querySelector(".zoom"),i)}
-
-async function overview(){const [s,tl,dl,inc]=await Promise.all([get("api/status"),get(`api/timeline?hours=${range.tl}`),get("api/daily?days=14"),get("api/incidents?limit=1")]);
-  S=s;TL=tl;kpis(s,dl);drawTimeline($("#timeline"),tl);lastIncident(inc)}
-
 /* ---------- wykresy ---------- */
 let rttSeries=null;
-async function charts(){const [s,m,dl]=await Promise.all([get("api/status"),get(`api/metrics?hours=${range.ch}`),get("api/daily?days=14")]);S=s;
+async function charts(){const [s,m,dl,tl]=await Promise.all([get("api/status"),get(`api/metrics?hours=${range.ch}`),get("api/daily?days=14"),get(`api/timeline?hours=${range.ch}`)]);
+  TL=tl;kpis(s,dl);
   const keys=Object.keys(s.pings);const prev=new Map((rttSeries||[]).map(x=>[x.key,x.hidden]));
   rttSeries=keys.map((k,i)=>({key:k,name:s.pings[k].name,color:css(PAL[i%PAL.length]),hidden:prev.has(k)?prev.get(k):s.pings[k].kind==="mesh",
     showMax:true,gapAfter:m.bucket*3,points:(m.ping[k]||[]).map(p=>[p[0],p[1],p[2]])}));
@@ -455,12 +443,18 @@ async function charts(){const [s,m,dl]=await Promise.all([get("api/status"),get(
   drawDaily($("#c-daily"),dl)}
 
 /* ---------- incydenty, zdarzenia, log ---------- */
-let incList=[],incOpen=new Set();
+let incMode="inc",incOpen=new Set();
+const SEV={problem:"problem",warning:"ostrzeżenie",info:"informacja"};
+const when=iso=>`${iso.slice(8,10)}.${iso.slice(5,7)}.${iso.slice(0,4)}, ${iso.slice(11,19)}`;
+async function incView(){const ev=incMode==="ev";$("#incs").classList.toggle("hidden",ev);["#evbox","#evsev","#evq"].forEach(x=>$(x).classList.toggle("hidden",!ev));
+  drawTimeline($("#timeline"),await get(`api/timeline?hours=${range.tl}`));await (ev?evs():incs())}
+$("#incmode").onclick=e=>{const m=e.target.closest("button")?.dataset.m;if(!m)return;incMode=m;
+  $("#incmode").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.m===m));refresh()};
 async function incs(){const list=await get("api/incidents?limit=200");const box=$("#incs");
-  const sig=list.map(i=>i.start).join();if(sig===box.dataset.sig)return;box.dataset.sig=sig;incList=list;
+  const sig=list.map(i=>i.start).join();if(sig===box.dataset.sig)return;box.dataset.sig=sig;
   if(!incOpen.size&&list[0])incOpen.add(list[0].start);
   box.innerHTML=list.length?list.map((i,k)=>`<div class="card" data-k="${k}"><div class="inc-h"><b>${esc(i.cause)}</b>
-   <span class="muted">${esc(i.start.replace("T"," "))} · ${i.duration_s} s</span></div>
+   <span class="muted">${esc(when(i.start))}, trwał ${dur(i.duration_s)}</span></div>
    <div class="body ${incOpen.has(i.start)?"":"hidden"}">${incidentBody(i)}</div></div>`).join("")
    :`<div class="card empty">Brak zarejestrowanych incydentów.</div>`;
   wireLogBlocks(box);
@@ -470,24 +464,25 @@ async function incs(){const list=await get("api/incidents?limit=200");const box=
     c.querySelector(".inc-h").onclick=()=>{body.classList.toggle("hidden");
       body.classList.contains("hidden")?incOpen.delete(i.start):(incOpen.add(i.start),load())}})}
 const DATA_LABELS={node:"węzeł",ip:"IP",name:"nazwa",host:"adres",kind:"rodzaj",outage_s:"zanik [s]",port:"port",label:"opis",
-  mac:"MAC",band:"pasmo",iface:"interfejs",count:"liczba",from:"z",to:"na",back_after_s:"wrócił po [s]"};
+  mac:"MAC",band:"pasmo",source:"źródło",powod:"powód",czas:"czas na zapasie",dane:"dane przez zapas",iface:"interfejs",count:"liczba",from:"z",to:"na",back_after_s:"wrócił po [s]"};
 function eventDetails(e){const d=e.data||{},t=Date.parse(e.time)/1000;
   const kv=Object.entries(d).filter(([k,v])=>k!=="devices"&&v!==null&&typeof v!=="object")
     .map(([k,v])=>`<span class="kv"><span class="muted">${esc(DATA_LABELS[k]||k)}:</span> ${esc(v)}</span>`).join("");
-  return `${kv?`<div class="kvs">${kv}</div>`:""}${devicesTable(d.devices)}${logBlock(t-30,t+30,"Log Deco ±30 s")}`}
+  return `${kv?`<div class="kvs">${kv}</div>`:""}${devicesTable(d.devices)}${logBlock(t-30,t+30,"Logi ±30 s")}`}
 let evOpen=new Set();
 async function evs(){const sev=$("#evsev").value,q=$("#evq").value.toLowerCase();let list=await get("api/events?limit=3000");
   list=list.filter(e=>(!sev||e.severity===sev)&&(!q||(e.message+e.type).toLowerCase().includes(q))).slice(0,600);
   const tb=$("#evs"),sig=sev+q+list.map(e=>e.time+e.type).join();if(sig===tb.dataset.sig)return;tb.dataset.sig=sig;
-  tb.innerHTML=list.length?list.map((e,k)=>{const id=e.time+e.type,open=evOpen.has(id);return `<tr class="evr" data-id="${esc(id)}"><td class="t">${esc(e.time.replace("T"," "))}</td>
-   <td><span class="sev ${e.severity}">${e.severity}</span></td><td>${esc(e.message)}${e.historyczne?' <span class="muted small">(z bufora przy starcie)</span>':""}
+  tb.innerHTML=list.length?list.map((e,k)=>{const id=e.time+e.type,open=evOpen.has(id);return `<tr class="evr" data-id="${esc(id)}"><td class="t">${esc(when(e.time))}</td>
+   <td><span class="sev ${e.severity}">${SEV[e.severity]||esc(e.severity)}</span></td><td>${esc(e.message)}${e.historyczne?' <span class="muted small">(dopisane później)</span>':""}
    <span class="more">${open?"▾":"▸"}</span></td></tr><tr class="det ${open?"":"hidden"}"><td colspan="3">${eventDetails(e)}</td></tr>`}).join("")
    :`<tr><td colspan="3" class="empty">Brak zdarzeń.</td></tr>`;
   wireLogBlocks(tb);
   tb.querySelectorAll("tr.evr").forEach(r=>r.onclick=()=>{const det=r.nextElementSibling,id=r.dataset.id;det.classList.toggle("hidden");
     const open=!det.classList.contains("hidden");open?evOpen.add(id):evOpen.delete(id);r.querySelector(".more").textContent=open?"▾":"▸";
     const lx=det.querySelector("details.logx");if(open&&lx&&!lx.open)lx.open=true})}
-async function sources(){const s=await get("api/sources");const sel=$("#src"),cur=sel.value;
+let srcs=[];
+async function sources(){const s=srcs=await get("api/sources");const sel=$("#src"),cur=sel.value;
   sel.innerHTML=s.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
   if(s.some(x=>x.id===cur))sel.value=cur;sel.classList.toggle("hidden",s.length<2)}
 async function days(){const d=await get(`api/days?src=${encodeURIComponent($("#src").value)}`);const sel=$("#day"),cur=sel.value;
@@ -495,14 +490,19 @@ async function days(){const d=await get(`api/days?src=${encodeURIComponent($("#s
 const NOISE=/\[mobile\]|simplecom|IMPROXY|wpa_driver_nl80211_set_key|tp2\d\d,/;
 const HIT=/br-wan|conn-indicator|smartip|mobile_backup|ssh_connect|AP-STA-|Lease of|disassociate|not found in arp/;
 // Deco loguje rutynę (DHCP, client_mgmt, uhttpd) jako daemon.err - na czerwono tylko crit/alert/emerg
-function renderLines(lines){return lines.map(l=>{const c=/\.(crit|emerg|alert) /.test(l)&&!NOISE.test(l)?"err":"";
+const EXT=/^\d{4}-\d\d-\d\d [\d:.]+( \[[^\]]+\])? (\S*)/;
+function renderLines(lines){return lines.map(l=>{const x=EXT.exec(l);
+  if(x)return `<span class="${/error|critical/.test(x[2])?"err":/warning/.test(x[2])?"warn":""}${x[1]?" ext":""}">${esc(l)}</span>`;
+  const c=/\.(crit|emerg|alert) /.test(l)&&!NOISE.test(l)?"err":"";
   return `<span class="${c}${HIT.test(l)?" hit":""}${NOISE.test(l)?" noise":""}">${esc(l)}</span>`}).join("\n")}
 async function logv(){await sources();if(!$("#day").options.length)await days();
-  const day=$("#day").value,src=encodeURIComponent($("#src").value);
-  if(!day){$("#log").textContent=$("#src").value?"Brak logu tej satelity – pierwszy zrzut pojawi się po kilku minutach (o ile satelita udostępnia log).":"Archiwum jest puste – pierwszy zrzut logu pojawi się kilka sekund po starcie.";return}
-  const q=$("#q").value,imp=$("#onlyerr").checked?1:0;
+  const day=$("#day").value,src=encodeURIComponent($("#src").value),ext=srcs.some(x=>x.ext&&x.id===$("#src").value);
+  document.querySelectorAll("#tab-log .deco").forEach(x=>x.classList.toggle("hidden",ext));$("#dl").classList.toggle("hidden",!day);
+  if(!day){$("#loginfo").textContent="";$("#log").textContent=ext?"To urządzenie nie przysłało jeszcze żadnej linii."
+    :$("#src").value?"Brak logu tej satelity. Pierwszy zrzut pojawi się po kilku minutach, o ile satelita udostępnia log.":"Archiwum jest puste. Pierwszy zrzut logu pojawi się kilka sekund po starcie.";return}
+  const q=$("#q").value,imp=!ext&&$("#onlyerr").checked?1:0;
   const r=await get(`api/log?src=${src}&day=${day}&q=${encodeURIComponent(q)}&important=${imp}&limit=6000`);
-  const hide=$("#hidenoise").checked;const lines=hide?r.lines.filter(l=>!NOISE.test(l)):r.lines;
+  const hide=!ext&&$("#hidenoise").checked;const lines=hide?r.lines.filter(l=>!NOISE.test(l)):r.lines;
   $("#dl").href=`api/download?src=${src}&day=${day}`;
   $("#loginfo").textContent=`${r.matched} z ${r.total} linii pasuje${hide?`, po ukryciu szumu LTE: ${lines.length}`:""} (pokazane ostatnie)`;
   const pre=$("#log"),atEnd=pre.scrollTop+pre.clientHeight>=pre.scrollHeight-20;
@@ -516,11 +516,11 @@ function go(t){tab=t;document.querySelectorAll("nav button").forEach(x=>x.classL
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>go(b.dataset.tab));
 async function header(){const s=await get("api/status");
   $("#state").className="state "+M.status.level;$("#st-title").textContent=M.status.title;$("#st-text").textContent=M.status.text;
-  $("#sub").textContent=`Deco Monitor ${s.version} · API Deco: ${s.status.deco}${s.status.router?` · router: ${s.status.router}`:""}${s.status.switch?` · switch: ${s.status.switch}`:""}${s.status.syslog_at?` · log ${s.status.syslog_at.slice(11)}`:""}`}
+  $("#sub").textContent=`Deco Monitor ${s.version} · API Deco: ${s.status.deco}${s.status.router?` · router: ${s.status.router}`:""}${s.status.switch?` · switch: ${s.status.switch}`:""}${s.status.syslog_at?` · log Deco ${s.status.syslog_at.slice(11)}`:""}${s.status.logi?` · logi urządzeń: ostatnia linia ${when(s.status.logi)}`:""}`}
 let busy=false;
 async function refresh(){if(busy)return;busy=true;const t0=tab;try{M=await get("api/map");
-  if(tab==="map")mapView();else if(tab==="ov")await overview();else if(tab==="ch")await charts();else if(tab==="inc")await incs();
-  else if(tab==="ev")await evs();else if(tab==="log")await logv();await header()}
+  if(tab==="map")mapView();else if(tab==="ch")await charts();else if(tab==="inc")await incView();
+  else if(tab==="log")await logv();await header()}
   catch(e){console.error(e);$("#state").className="state";$("#st-title").textContent="Panel nie ma danych";$("#st-text").textContent=e.message}finally{busy=false;if(tab!==t0)refresh()}}
 ["#evsev","#evq"].forEach(s=>$(s).oninput=evs);["#day","#onlyerr","#hidenoise"].forEach(s=>$(s).onchange=logv);
 $("#src").onchange=async()=>{$("#day").innerHTML="";await days();await logv()};

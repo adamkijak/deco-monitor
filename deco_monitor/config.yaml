@@ -1,8 +1,8 @@
 name: Deco Monitor
-version: "1.5.0"
+version: "1.6.0"
 slug: deco_monitor
 description: >-
-  Mapa i monitoring sieci domowej z TP-Link Deco: router MikroTik, archiwum syslogu (główny Deco i satelity), zdarzenia (zaniki WAN, utrata
+  Mapa i monitoring sieci domowej z TP-Link Deco: router MikroTik, archiwum logów (Deco, router i inne urządzenia), zdarzenia (zaniki WAN, utrata
   kabla satelit, wyrzucanie klientów), stan mesh, switch TL-SG108E i ping co 2 s.
   Encje w HA przez MQTT, incydenty i panel z logami.
 url: https://github.com/adamkijak/deco-monitor
@@ -17,6 +17,10 @@ services:
   - mqtt:want
 map:
   - share:rw
+ports:
+  5514/tcp: null  # wyłączony, dopóki użytkownik nie wpisze portu
+ports_description:
+  5514/tcp: Logi innych urządzeń przysyłane przez rsyslog (opcje log_*)
 ingress: true
 ingress_port: 8099
 panel_icon: mdi:router-network
@@ -45,6 +49,9 @@ options:
   hex_name: Router
   hex_interval: 10
   hex_wan: []
+  log_from: []
+  log_sources: []
+  log_events: []
   map_nodes: []
   map_details: []
   device_names: []
@@ -99,6 +106,16 @@ schema:
   hex_interval: int(5,300)?
   hex_wan:
     - str
+  log_from:
+    - str
+  log_sources:
+    - str
+  log_events:
+    - source: str
+      match: str
+      event: match(^[a-z0-9_]+$)
+      severity: list(info|warning|problem)
+      text: str
   map_nodes:
     - name: str
       title: str?

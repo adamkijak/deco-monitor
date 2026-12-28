@@ -16,7 +16,9 @@ PAIRS = {
     "internet_offline": ("internet_online", "Internet (Deco)", "problem", "brak internetu"),
     "wan_link_down": ("wan_link_up", "Kabel WAN", "problem", "brak linku WAN"),
     "failover_to_mobile": ("failover_to_wan", "Łącze LTE", "warning", "praca na łączu zapasowym"),
+    "backup_down": ("backup_up", "Łącze LTE", "problem", "zapas nie odpowiadał"),
 }
+CLOSERS = {closer for closer, *_ in PAIRS.values()}
 POINTS = {
     "clients_kicked": "Deco wyrzuciło klientów WiFi",
     "eth_ports_reset": "reset portów Ethernet",
@@ -28,6 +30,12 @@ POINTS = {
     "moca_phy_low": "MoCA: spadek PHY",
     "moca_eth_errors": "MoCA: błędne ramki na porcie Ethernet",
 }
+
+
+def _link_names(mon) -> dict:
+    """Nazwy pasów łączy: z routerem MikroTik takie jak na mapie."""
+    links = getattr(mon, "hex_links", None) or []
+    return {"Kabel WAN": f"Kabel {links[0][1]}", "Łącze LTE": links[1][1]} if len(links) > 1 else {}
 
 
 def _ping_lane(name: str, kind: str | None) -> str:
@@ -43,8 +51,10 @@ def timeline(store, mon, hours: float, start: float | None = None, end: float | 
     events = [e for e in store.events_since(since - 6 * 3600) if e.get("time", "") <=
               datetime.fromtimestamp(now).isoformat(timespec="seconds")]  # zapas: otwarcia sprzed okna
     lanes: "OrderedDict[str, dict]" = OrderedDict()
+    link_names = _link_names(mon)
 
     def lane(name: str, group: str) -> dict:
+        name = link_names.get(name, name)
         if name not in lanes:
             lanes[name] = {"name": name, "group": group, "intervals": [], "points": []}
         return lanes[name]
@@ -83,7 +93,7 @@ def timeline(store, mon, hours: float, start: float | None = None, end: float | 
             open_.setdefault(typ, t)
         for opener, (closer, lname, sev, label) in PAIRS.items():
             if typ == closer:
-                close(opener, t, lname, "wan", sev, label)
+                close(opener, t, lname, "lte" if lname == "Łącze LTE" else "wan", sev, label)
         if typ in ("ping_down", "ping_up") and data.get("kind"):
             ping_kinds[data.get("name")] = data["kind"]
         if typ == "ping_down":
@@ -123,6 +133,10 @@ def timeline(store, mon, hours: float, start: float | None = None, end: float | 
             open_.setdefault(("moca",), t)
         elif typ == "moca_link_up":
             close(("moca",), t, "Łącze MoCA", "switch", "problem", "zerwane")
+        elif typ == "hex_reboot":
+            lane(getattr(mon, "hex_name", "Router"), "ext")["points"].append([t, "restart", "problem"])
+        elif data.get("source") and typ not in PAIRS and typ not in CLOSERS and e.get("severity") != "info":
+            lane(data["source"], "ext")["points"].append([t, e.get("message", typ), e.get("severity", "warning")])
         elif typ in POINTS:
             lane("Zdarzenia Deco", "dev")["points"].append([t, POINTS[typ], e.get("severity", "warning")])
 
@@ -142,6 +156,11 @@ def timeline(store, mon, hours: float, start: float | None = None, end: float | 
         elif key == "internet_offline":
             still_bad = mon.values.get("internet") is False
             close(key, now if still_bad else start + 2, "Internet (Deco)", "wan", "problem", "brak internetu")
+        elif key in ("failover_to_mobile", "backup_down"):
+            # zapas: do teraz, dopóki router nie pokaże powrotu; bez routera nie wiadomo
+            links = getattr(mon, "hex_links", None) or []
+            still_bad = len(links) > 1 and (key == "backup_down" or getattr(mon, "wan_active", None) == links[1][0])
+            close(key, now if still_bad else start + 2, "Łącze LTE", "lte", *PAIRS[key][2:])
         elif key == ("moca",):
             still_bad = mon.values.get("moca_link") is False
             close(key, now if still_bad else start + 2, "Łącze MoCA", "switch", "problem", "zerwane")
@@ -165,11 +184,11 @@ def timeline(store, mon, hours: float, start: float | None = None, end: float | 
     hide = {ln["name"] for ln in lanes.values()
             if mon.nodes and ln["group"] == "mesh" and ln["name"].startswith("Satelita ")
             and ln["name"] not in current}
-    # porty switcha i LTE: tylko gdy coś się działo; w trybie compact - wszystkie puste pasy znikają
+    # porty switcha i zapas bez routera MikroTik: tylko gdy coś się działo; w trybie compact - wszystkie puste pasy znikają
     out = [ln for ln in lanes.values()
            if ln["name"] not in hide
-           and (ln["group"] not in ("switch", "lte") or ln["intervals"])
-           and (not compact or ln["intervals"] or ln["points"] or ln["name"] in ("Internet (Deco)", "Kabel WAN"))]
+           and (ln["group"] != "switch" and (ln["group"] != "lte" or link_names) or ln["intervals"])
+           and (not compact or ln["intervals"] or ln["points"] or ln["group"] == "wan")]
     return {"from": since, "to": now, "lanes": out}
 
 

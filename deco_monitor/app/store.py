@@ -31,6 +31,7 @@ class Store:
         self.retention_days = retention_days
         # logi X50 to ~50 MB na dobę na satelitę - zwykle trzymamy je krócej niż log głównego Deco
         self.satellite_retention_days = satellite_retention_days or retention_days
+        self.long_sources: set = set()  # źródła z retencją głównego Deco (małe logi innych urządzeń)
         self.events_path = os.path.join(root, "events.jsonl")
         self.incidents_path = os.path.join(root, "incidents.jsonl")
         self.metrics_dir = os.path.join(root, "metrics")
@@ -66,14 +67,14 @@ class Store:
                 out.extend(l.rstrip("\n") for l in fh if l.strip())
         return out[-max_lines:]
 
-    def read_range(self, from_ts: float, to_ts: float, max_lines: int = 3000) -> list:
-        """Linie archiwum z przedziału czasu (wg znacznika czasu routera)."""
+    def read_range(self, from_ts: float, to_ts: float, max_lines: int = 3000, source: str = "") -> list:
+        """Linie archiwum z przedziału czasu (wg znacznika czasu urządzenia)."""
         from syslog_parser import line_epoch
 
         out, inside = [], False
         day = datetime.fromtimestamp(from_ts).replace(hour=0, minute=0, second=0, microsecond=0)
         while day.timestamp() <= to_ts:
-            path = self.log_path(day.strftime("%Y-%m-%d"))
+            path = self.log_path(day.strftime("%Y-%m-%d"), source)
             if os.path.exists(path):
                 with open(path, encoding="utf-8", errors="replace") as fh:
                     for line in fh:
@@ -89,6 +90,19 @@ class Store:
                                 return out
             day = datetime.fromtimestamp(day.timestamp() + 86400 + 3600).replace(hour=0)
         return out
+
+    def merge_range(self, deco_lines: list, from_ts: float, to_ts: float, names: dict) -> list:
+        """Linie głównego Deco + logi innych urządzeń (`names`: źródło -> nazwa) w jednej kolejności czasu."""
+        from syslog_parser import line_epoch
+
+        rows, last = [], from_ts
+        for line in deco_lines:
+            last = line_epoch(line) or last  # linia bez czasu zostaje przy poprzedniej
+            rows.append((last, line))
+        for source, name in names.items():
+            for line in self.read_range(from_ts, to_ts, source=source):
+                rows.append((line_epoch(line) or from_ts, f"{line[:23]} [{name}]{line[23:]}"))
+        return [line for _, line in sorted(rows, key=lambda r: r[0])]
 
     def dedupe_archive(self) -> int:
         """Jednorazowe usunięcie duplikatów z archiwum zapisanego przez wersje < 1.2.0."""
@@ -182,7 +196,8 @@ class Store:
         self._append_jsonl(self.incidents_path, obj)
 
     def events(self, limit: int = 500) -> list:
-        return self._tail_jsonl(self.events_path, limit)
+        """Najnowsze pierwsze. Sortowane po czasie: logi innych urządzeń mogą przyjść z opóźnieniem."""
+        return sorted(self._tail_jsonl(self.events_path, limit), key=lambda e: e.get("time", ""), reverse=True)
 
     def incidents(self, limit: int = 200) -> list:
         return self._tail_jsonl(self.incidents_path, limit)
@@ -232,7 +247,7 @@ class Store:
                 pass
         sat_cutoff = time.time() - self.satellite_retention_days * 86400
         for source in [""] + self.sources():
-            limit = sat_cutoff if source else cutoff
+            limit = sat_cutoff if source and source not in self.long_sources else cutoff
             for day in self.days(source):
                 try:
                     if datetime.strptime(day, "%Y-%m-%d").timestamp() < limit:

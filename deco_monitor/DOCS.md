@@ -1,6 +1,6 @@
 # Deco Monitor
 
-Monitoring domowej sieci TP-Link Deco w Home Assistant. Dodatek zbiera dane z pięciu źródeł
+Monitoring domowej sieci TP-Link Deco w Home Assistant. Dodatek zbiera dane z kilku źródeł
 i składa je w jeden obraz tego, co się dzieje w sieci:
 
 | źródło | co daje | jak często |
@@ -10,13 +10,14 @@ i składa je w jeden obraz tego, co się dzieje w sieci:
 | **lokalne API Deco** | węzły mesh: online, kabel/radio, sygnał, prędkość kabla do satelity; WAN, CPU/RAM, liczba klientów | co 30 s |
 | **switch TP-Link Easy Smart** (TL-SG108E, TL-SG105E…) | link i prędkość portów, ruch, błędy RX, wykrywanie restartu | co 10 s |
 | **adapter MoCA** (MaxLinear, np. Kiwee KB-M3-02) | łącze, PHY rate między adapterami, błędy ramek portu Ethernet, ping | co 60 s (PHY co 5 min) |
+| **logi innych urządzeń** (router, modem zapasowy, koordynator Zigbee) | archiwum i zdarzenia według własnych reguł | od razu, przysyła je rsyslog |
 | **ping** | internet, główne Deco, switch i każda satelita: dostępność, opóźnienie, strata | co 2 s |
 
 Router trzyma w pamięci tylko ~10 minut logu – dodatek zapisuje go na stałe
 (`/share/deco_monitor/logs/deco-RRRR-MM-DD.log`, domyślnie 30 dni).
 
 Logi satelit trafiają do `deco-<satelita>-RRRR-MM-DD.log` (np. `deco-kitchen-2026-11-07.log`), w panelu – wybór
-źródła w zakładce **Log Deco**. Satelity przyjmują to samo hasło administratora. Starsze modele (np. M4R) mają panel
+źródła w zakładce **Logi**. Satelity przyjmują to samo hasło administratora. Starsze modele (np. M4R) mają panel
 tylko po HTTP – dodatek próbuje najpierw HTTP, potem HTTPS ze starym TLS; hasło i tak jest wysyłane zaszyfrowane
 (RSA + AES, jak w aplikacji). Niektóre satelity (np. M3W z firmware 1.0.x) odrzucają logowanie – wtedy w statusie
 monitora jest „brak dostępu”, a dodatek próbuje ponownie co 6 h. Bufor satelity jest mały (~40 minut przy
@@ -90,6 +91,7 @@ potem Uruchom. Jeśli używasz starego dodatku *Deco Syslog Bridge* – odinstal
 | `hex_host`, `hex_username`, `hex_password` | Router MikroTik z RouterOS 7 (REST przez HTTP). Pusty host = bez routera. Tylko odczyt, konto: niżej „Router MikroTik”. |
 | `hex_name`, `hex_interval` | Nazwa na mapie; co ile sekund czytać stan (domyślnie 10). Port switcha opisany tą samą nazwą jest na mapie portem do routera. |
 | `hex_wan` | Łącza internetu `interfejs=nazwa`, pierwsze = główne (np. `ether3=Światłowód`, `ether4=Zapas 4G`). |
+| `log_from`, `log_sources`, `log_events` | Logi innych urządzeń, niżej „Logi innych urządzeń”. |
 | `map_nodes` | Elementy mapy pod switchem, niżej „Mapa”. Puste = same węzły Deco. |
 | `map_details` | Wartości z HA na mapie, niżej „Mapa”. |
 | `device_names` | Nazwy urządzeń na mapie: `adres IP=nazwa` albo `MAC=nazwa`. Bez wpisu: nazwa z Deco. |
@@ -123,6 +125,50 @@ Konto tylko do odczytu, dozwolone wyłącznie z adresu Home Assistant (w termina
 
 Z takim kontem zmiana ustawień jest niemożliwa. REST działa tu po HTTP (usługa `www`), więc hasło idzie siecią
 lokalną otwartym tekstem: nie używaj hasła z innego konta.
+
+### Logi innych urządzeń
+
+Router, modem albo koordynator Zigbee umieją zwykle wysyłać syslog na jeden adres. Dodatek przyjmuje takie logi od
+komputera z rsyslogiem, po TCP, w postaci `<czas ISO 8601> <adres urządzenia> <treść>`, po jednej linii:
+
+```
+# /etc/rsyslog.d/…: w zestawie reguł, który odbiera syslog urządzeń
+template(name="panel" type="string" string="%timegenerated:::date-rfc3339% %fromhost-ip% %syslogtag%%msg:::sp-if-no-1st-sp%%msg:::drop-last-lf%\n")
+action(type="omfwd" target="<IP Home Assistant>" port="5514" protocol="tcp" template="panel"
+       ResendLastMSGOnReconnect="on" KeepAlive="on" action.resumeRetryCount="-1"
+       queue.type="LinkedList" queue.filename="panel" queue.maxDiskSpace="20m" queue.saveOnShutdown="on" queue.timeoutEnqueue="0")
+```
+
+W dodatku: **Konfiguracja → Sieć**, port hosta `5514`, i opcje:
+
+```yaml
+log_from:                     # stąd przyjmujemy połączenia (adres komputera z rsyslogiem); puste = odbiór wyłączony
+  - 192.168.1.10
+log_sources:                  # adres urządzenia=nazwa; ta sama nazwa co na mapie daje tam przycisk „Pokaż log”
+  - 192.168.1.1=Router
+log_events:                   # linia logu -> zdarzenie; dla linii liczy się pierwsza pasująca reguła
+  - source: Router
+    match: 'ether3 link down'
+    event: wan_link_down
+    severity: problem
+    text: "Światłowód: brak linku"
+  - source: Router
+    match: 'unknown dhcp server, mac (?P<mac>\S+), ip (?P<ip>\S+)'
+    event: rogue_dhcp
+    severity: problem
+    text: "Obcy serwer DHCP: {ip} ({mac})"
+```
+
+- `match` to wyrażenie regularne (Python), a `{nazwa}` w `text` to grupa `(?P<nazwa>…)`.
+- `severity: problem` otwiera incydent, `warning` jest kropką na osi czasu, `info` tylko wpisem na liście.
+- Typy z własnym pasem na osi: `wan_link_down`/`wan_link_up`, `failover_to_mobile`/`failover_to_wan` (praca na zapasie),
+  `backup_down`/`backup_up` (zapas nie odpowiada). Grupa `dane` w `failover_to_wan` trafia do podsumowania incydentu.
+  Inne nazwy typów są dowolne.
+- Gdy to samo zgłosi log routera i odczyt REST, zdarzenie jest jedno.
+- Linie starsze niż 2 min (np. dosłane po przerwie) trafiają do archiwum i na oś, ale nie otwierają incydentu.
+  Linie wysłane drugi raz są pomijane, więc archiwum można dosłać ponownie.
+- Hasła, tokeny, ID webhooków i ciągi liter z cyframi od 32 znaków są przed zapisem zasłaniane (`***`).
+- Archiwum: `/share/deco_monitor/logs/deco-<źródło>-RRRR-MM-DD.log`, tak długo jak log głównego Deco.
 
 ### Mapa
 
@@ -196,14 +242,13 @@ Dwa miejsca, oba pojawiają się same po starcie dodatku:
 
 - **Mapa**: cała sieć według pięter, aktywne łącze internetu, stan i szczegóły każdego elementu, urządzenia przy
   węzłach Deco (kabel = linia ciągła, radio = kropki, kolor = stan).
-- **Oś czasu**: kafelki stanu (internet, kabel WAN, incydenty dziś, ping, obciążenie Deco), **oś czasu**
-  (1 h / 6 h / 24 h / 7 dni) z pasami dla internetu, kabla WAN, każdego pingu, każdej satelity i portów switcha –
-  zielony = działa, czerwony = zanik, pomarańczowy = praca awaryjna (np. satelita na radiu zamiast kabla);
-  **ostatni incydent z powiększoną osią czasu** sekunda po sekundzie.
-- **Wykresy**: opóźnienie ping z podglądem wartości pod kursorem, strata pakietów, CPU/RAM Deco, liczba klientów,
-  problemy dzień po dniu (14 dni).
-- **Incydenty** (każdy z własną powiększoną osią czasu), **Zdarzenia** (filtr, wyszukiwanie), **Logi Deco**
-  (archiwum: wybór dnia, wyszukiwanie, „tylko błędy”, „ukryj szum modemu LTE”, pobieranie pliku).
+- **Statystyki**: kafelki stanu (internet, kabel WAN, incydenty dziś, ping, obciążenie Deco), opóźnienie ping
+  z podglądem wartości pod kursorem, strata pakietów, CPU/RAM Deco, liczba klientów, problemy dzień po dniu (14 dni).
+- **Incydenty**: **oś czasu** całej sieci (1 h / 6 h / 24 h / 7 dni) z pasami dla internetu, kabla, łącza zapasowego,
+  każdego pingu, każdej satelity i portów switcha: zielony = działa, czerwony = zanik, pomarańczowy = praca awaryjna
+  (np. satelita na radiu zamiast kabla). Pod nią lista incydentów, każdy z powiększoną osią i logami wszystkich
+  urządzeń z tego czasu, albo wszystkie zdarzenia (filtr, wyszukiwanie).
+- **Logi**: archiwum Deco, satelit i innych urządzeń (wybór urządzenia i dnia, wyszukiwanie, pobieranie pliku).
 
 Historia pomiarów do wykresów zapisuje się co 30 s w `/share/deco_monitor/metrics/` – wykresy zapełniają się
 od chwili instalacji.

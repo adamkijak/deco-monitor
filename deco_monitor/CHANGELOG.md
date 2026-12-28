@@ -1,5 +1,21 @@
 # Zmiany
 
+## 1.6.0
+
+- **Logi innych urządzeń** (router, modem zapasowy, koordynator Zigbee): przysyła je rsyslog po TCP, opcje `log_*`
+  i port `5514` (domyślnie wyłączony, przyjmuje połączenia tylko z adresów `log_from`). Archiwum jest w zakładce
+  „Logi”, a na mapie router, zapas i inne elementy mają przycisk „Pokaż log”. Hasła, tokeny i ID webhooków są
+  zasłaniane przed zapisem.
+- **Zdarzenia z tych logów według własnych reguł** (`log_events`): przełączenie na zapas z powodem i zużyciem danych,
+  zapas nie odpowiada, obcy serwer DHCP, restart koordynatora Zigbee. Są na wspólnej osi czasu i w incydentach.
+  To samo zgłoszenie z logu routera i z odczytu REST jest liczone raz.
+- **Zakładki: Mapa, Statystyki, Incydenty, Logi.** „Oś czasu”, „Incydenty” i „Zdarzenia” są teraz na jednej stronie.
+  Szczegóły incydentu pokazują logi wszystkich urządzeń z tego czasu.
+- Pasy osi czasu mają nazwy łączy z `hex_wan`, a pas zapasu pokazuje też trwającą pracę na zapasie.
+- Restart routera MikroTik jest zdarzeniem i przyczyną incydentu.
+- Poprawki: zwinięte incydenty i zdarzenia były rozwinięte; ping pierwszego adaptera MoCA miał na mapie adres zamiast
+  nazwy.
+
 ## 1.5.0
 
 - **Panel „Sieć domowa” z mapą.** Nowa zakładka „Mapa” (pierwsza): łącza internetu, router, switch z portami, węzły

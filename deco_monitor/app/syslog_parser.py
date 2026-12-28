@@ -84,6 +84,11 @@ EVENT_TYPES = [
     "node_backhaul_change",
     "node_backhaul_speed",
     "node_parent_change",
+    # router i logi innych urządzeń (reguły log_events mogą dodać własne typy)
+    "hex_reboot",
+    "backup_down",
+    "backup_up",
+    "rogue_dhcp",
     "incident",
 ]
 
@@ -361,8 +366,13 @@ _EPOCH_CACHE: dict = {}
 
 
 def line_epoch(line: str) -> float | None:
-    """Znacznik czasu linii logu Deco jako epoch (bez pełnego parsowania)."""
+    """Znacznik czasu linii logu Deco (albo innego urządzenia, patrz extlogs) jako epoch, bez pełnego parsowania."""
     head = line[:24]
+    if len(head) == 24 and head[4] == head[7] == "-" and head[19] == ".":
+        try:
+            return datetime.fromisoformat(head[:23]).timestamp()
+        except ValueError:
+            return None
     if len(head) < 24 or head[3] != " " or head[19] != " ":
         return None
     ts = _EPOCH_CACHE.get(head)

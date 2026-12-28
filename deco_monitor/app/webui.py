@@ -70,7 +70,10 @@ def start_webui(mon, port: int) -> None:
                         lines = [l for l in lines if is_important(l)]
                     elif q.get("noise") != "1":
                         lines = [l for l in lines if not NOISE_RE.search(l)]
-                    return self._json({"lines": lines, "total": total})
+                    names = mon.extlogs.names
+                    ext = store.merge_range([], float(q["from"]), float(q["to"]), names)
+                    lines = store.merge_range(lines, float(q["from"]), float(q["to"]), names)
+                    return self._json({"lines": lines, "total": total + len(ext)})
                 src = q.get("src", "")
                 if not valid_source(src):
                     return self._send(400, b"bad source", "text/plain")
@@ -91,7 +94,8 @@ def start_webui(mon, port: int) -> None:
                     day = q.get("day", "")
                     r = store.read_log(day, limit=10**9, source=src)
                     body = ("\n".join(r["lines"]) + "\n").encode()
-                    fname = f"deco-{src}-{day}.log" if src else f"deco-{day}.log"
+                    prefix = "" if src in mon.extlogs.names else "deco-"
+                    fname = f"{prefix}{src}-{day}.log" if src else f"deco-{day}.log"
                     return self._send(200, body, "text/plain; charset=utf-8",
                                       {"Content-Disposition": f'attachment; filename="{fname}"'})
                 if route == "" and not u.path.rstrip("/").endswith(".ico"):

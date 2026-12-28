@@ -6,6 +6,7 @@
   * lokalne API Deco (węzły mesh, backhaul, WAN, CPU/RAM, klienci)
   * switch TP-Link Easy Smart (link/ruch/błędy portów)
   * router MikroTik przez REST (łącza internetu, ruch, obciążenie), tylko odczyt
+  * logi innych urządzeń (router, modem zapasowy, Zigbee) przysyłane przez rsyslog po TCP
   * adapter MoCA MaxLinear, np. Kiwee KB-M3-02 (łącze, PHY rate, błędy ramek)
   * ping co `ping_interval` s (internet, sieć lokalna, satelity)
 Wszystko trafia do HA przez MQTT discovery; incydenty są składane z sygnałów.
@@ -30,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from dashboard import build_config, build_dashboard  # noqa: E402
 from deco_api import DecoClient, DecoError, DecoTransientError, b64_name  # noqa: E402
+from extlogs import ExtLogs  # noqa: E402
 from ha_tpl import HATemplates  # noqa: E402
 from ha_ws import HAError, HomeAssistantWS  # noqa: E402
 from hex_api import HexError, HexRouter, parse_links  # noqa: E402
@@ -46,7 +48,7 @@ from switch_api import EasySmartSwitch, SwitchError  # noqa: E402
 from syslog_parser import EVENT_TYPES, LineDeduper, LogAnalyzer, parse_line  # noqa: E402
 from webui import start_webui  # noqa: E402
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 log = logging.getLogger("deco_monitor")
 
 COUNTERS = {
@@ -84,6 +86,9 @@ NODE_CLIENTS_EVERY_S = 60  # klienci z podziałem na węzły: osobne zapytanie n
 HEX_SLOW_EVERY_S = 60  # temperatura, adres od dostawcy, liczba dzierżaw
 # Z routerem MikroTik te zdarzenia i stany pochodzą z niego: Deco w trybie AP nie widzi łącza dostawcy
 HEX_EVENTS = {"wan_link_down", "wan_link_up", "wan_lease", "failover_to_mobile", "failover_to_wan"}
+# Log routera zgłasza to samo co odczyt REST (dokładniej i z powodem). Drugie zgłoszenie w tym odstępie pomijamy
+HEX_SAME_S = 30
+LOG_COUNTERS = {"wan_link_down": ("wan_link_drops",), "failover_to_mobile": ("failovers",)}
 CONN_TEXT = {"wired": "kabel", "band5": "radio 5 GHz", "band2_4": "radio 2,4 GHz", "band6": "radio 6 GHz"}
 
 
@@ -326,6 +331,12 @@ class Monitor:
         self.hex_rates: dict = {}  # interfejs -> (pobieranie, wysyłanie) w Mb/s
         self.wan_active: str | None = None  # interfejs, przez który idzie internet
         self.wan_since: float | None = None  # od kiedy (None = od przed startu dodatku)
+        self._hex_reports: deque = deque(maxlen=200)  # (typ, czas, źródło) z REST i z logu routera
+        self._hex_reports_lock = threading.Lock()
+
+        # logi innych urządzeń: `log_from` włącza odbiór
+        self.extlogs = ExtLogs(self.store, opts.get("log_sources"), opts.get("log_events"), self._log_event)
+        self.store.long_sources = set(self.extlogs.names)
 
         # mapa: nazwy urządzeń, klienci na węzeł, wartości z HA
         self.device_names = parse_names(opts.get("device_names"))
@@ -355,6 +366,7 @@ class Monitor:
         self.moca_rate_at: dict = {}
         self.moca_restore_at = 0.0
         self.moca_ping = False
+        self.moca_macs: dict = {}  # host -> mac adaptera (nazwa na mapie)
         self.moca_pinged: set = set()  # hosty dodatkowych adapterów z celem pingu
         # Błędne ramki: ostrzeżenie, gdy w oknie 15 min przybędzie >= moca_err_warn; mniejsze przyrosty
         # zbieramy i podajemy raz na godzinę jako informację (pojedyncze błędy na kablu dawały zdarzenie co 15 min).
@@ -413,7 +425,8 @@ class Monitor:
         self.ent("last_incident", "sensor", "Ostatni incydent", attrs=True, icon="mdi:alert-octagon")
         self.ent("incident_active", "binary_sensor", "Trwa incydent", device_class="problem")
         self.ent("log_line", "sensor", "Log ostatnie linie", attrs=True, icon="mdi:text-box-outline")
-        self.ent("events", "event", "Zdarzenia", event_types=EVENT_TYPES, icon="mdi:timeline-alert")
+        types = EVENT_TYPES + sorted({r.event for r in self.extlogs.rules} - set(EVENT_TYPES))
+        self.ent("events", "event", "Zdarzenia", event_types=types, icon="mdi:timeline-alert")
         self.ent("monitor_status", "sensor", "Status monitora", attrs=True, icon="mdi:heart-pulse",
                  entity_category="diagnostic")
         for key, (name, icon) in COUNTERS.items():
@@ -646,7 +659,8 @@ class Monitor:
             start = datetime.fromisoformat(inc["start"]).timestamp()
             end = datetime.fromisoformat(inc["end"]).timestamp()
             lines = self.store.read_range(start - 20, end + 20, max_lines=5000)
-            inc["log"] = [l for l in lines if not NOISE_RE.search(l)][:150]
+            lines = [l for l in lines if not NOISE_RE.search(l)]
+            inc["log"] = self.store.merge_range(lines, start - 20, end + 20, self.extlogs.names)[:150]
         except Exception:
             log.exception("Nie udało się dołączyć logu do incydentu")
         self.store.add_incident(inc)
@@ -848,6 +862,9 @@ class Monitor:
         self.status["router"] = "OK"
         self._hex_rates(st, now)
         prev, self.hex_state, self.hex_at = self.hex_state, st, now
+        if prev and prev["uptime"] and st["uptime"] is not None and st["uptime"] < prev["uptime"]:
+            boot = now - st["uptime"]
+            self.emit("hex_reboot", f"{self.hex_name}: restart", "problem", boot, {"name": self.hex_name})
         if self.hex_links:
             self._hex_wan(prev, st, now)
 
@@ -873,10 +890,13 @@ class Monitor:
             self.set("wan_link", link)
         if prev and bool(was) != link:
             data = {"iface": main_if, "name": main_name}
-            if link:
-                self.emit("wan_link_up", f"{main_name}: link na porcie {main_if} wrócił", "info", now, data)
+            etype = "wan_link_up" if link else "wan_link_down"
+            if self._hex_reported(etype, now, "rest") is not None:
+                pass  # było już z logu routera
+            elif link:
+                self.emit(etype, f"{main_name}: link na porcie {main_if} wrócił", "info", now, data)
             else:
-                self.emit("wan_link_down", f"{main_name}: brak linku na porcie {main_if}", "problem", now, data,
+                self.emit(etype, f"{main_name}: brak linku na porcie {main_if}", "problem", now, data,
                           counters=("wan_link_drops",))
         ip = self.hex_slow.get("wan_ip", {}).get(main_if)
         if ip and self.values.get("wan_ip") != ip:
@@ -887,16 +907,46 @@ class Monitor:
         self.wan_active = active
         if old is None:
             return
-        since, self.wan_since = self.wan_since, now
+        etype = "failover_to_wan" if active == main_if else "failover_to_mobile"
+        logged = self._hex_reported(etype, now, "rest")
+        since, self.wan_since = self.wan_since, logged or now
         data = {"from": names[old], "to": names[active]}
         if active == main_if:
-            took = f" (na zapasie {self._minutes(now - since)})" if since else ""
-            self.emit("failover_to_wan", f"Internet: powrót na {names[active]}{took}", "warning", now, data)
+            if logged is None:
+                took = f" (na zapasie {self._minutes(now - since)})" if since else ""
+                self.emit(etype, f"Internet: powrót na {names[active]}{took}", "warning", now, data)
             self.incidents.release("wan")
         else:
-            self.emit("failover_to_mobile", f"Internet: {names[old]} → {names[active]}", "problem", now, data,
-                      counters=("failovers",))
+            if logged is None:
+                self.emit(etype, f"Internet: {names[old]} → {names[active]}", "problem", now, data,
+                          counters=("failovers",))
             self.incidents.hold("wan")
+
+    def _hex_reported(self, etype: str, ts: float, via: str) -> float | None:
+        """Zapisuje zgłoszenie; zwraca czas tego samego zdarzenia z drugiego źródła (REST albo log), jeśli już było."""
+        window = max(HEX_SAME_S, 2 * float(self.opts.get("hex_interval") or 10) + 10)
+        with self._hex_reports_lock:
+            other = next((t for e, t, v in reversed(self._hex_reports)
+                          if e == etype and v != via and abs(t - ts) <= window), None)
+            self._hex_reports.append((etype, ts, via))
+        return other
+
+    def _log_event(self, etype: str, text: str, severity: str, ts: float, data: dict, old: bool) -> None:
+        """Zdarzenie z logu innego urządzenia. old: linia sprzed ponad 2 min, tylko do historii."""
+        if etype in HEX_EVENTS and self._hex_reported(etype, ts, "log") is not None:
+            return  # było już z odczytu REST
+        if etype in ("failover_to_mobile", "failover_to_wan") and len(self.hex_links) > 1:
+            names = [self.hex_links[0][1], self.hex_links[1][1]]
+            data["from"], data["to"] = names if etype == "failover_to_mobile" else names[::-1]
+        self.emit(etype, text, severity, ts, data, counters=LOG_COUNTERS.get(etype, ()), quiet=old)
+        if old:
+            return
+        if etype in ("wan_link_down", "wan_link_up"):
+            self.set("wan_link", etype == "wan_link_up")
+        elif etype == "failover_to_mobile":
+            self.incidents.hold("wan")
+        elif etype == "failover_to_wan":
+            self.incidents.release("wan")
 
     @staticmethod
     def _minutes(seconds: float) -> str:
@@ -1091,6 +1141,7 @@ class Monitor:
         self.moca_fails = 0
         self.status["moca"] = "OK"
         now = time.time()
+        self.moca_macs[self.moca_hosts[0]] = st["mac"]
         if not self.moca_ping:
             self.moca_ping = True
             self.add_ping_target("moca", "Adapter MoCA", self.moca_hosts[0], "local")
@@ -1241,12 +1292,19 @@ class Monitor:
         self.status["satelity"] = self.satlogs.status()
 
     def log_sources(self) -> list:
-        """Źródła logu do panelu: główny Deco + satelity (znane teraz albo z archiwum)."""
-        names = self.satlogs.names() if self.satlogs else {}
-        out = [{"id": "", "name": "Deco główne"}]
-        for src in sorted(set(self.store.sources()) | set(names)):
-            out.append({"id": src, "name": f"{names.get(src, src)} (satelita)"})
+        """Źródła logu do panelu: główny Deco, satelity (znane teraz albo z archiwum), inne urządzenia."""
+        names, ext = self.satlogs.names() if self.satlogs else {}, self.extlogs.names
+        titles = {c["deco"]: c.get("title") or c["name"] for c in self.opts.get("map_nodes") or [] if c.get("deco")}
+        out = [{"id": src, "name": name, "ext": True} for src, name in ext.items()]
+        master = next((n for n, i in self.nodes.items() if i["master"]), None)
+        out.append({"id": "", "name": titles.get(master, "Deco główne")})
+        for src in sorted((set(self.store.sources()) | set(names)) - set(ext)):
+            out.append({"id": src, "name": titles.get(names.get(src)) or f"{names.get(src, src)} (satelita)"})
         return out
+
+    def log_source(self, name: str) -> str | None:
+        """Źródło logu urządzenia o nazwie z mapy (log_sources z tą samą nazwą)."""
+        return next((s for s, n in self.extlogs.names.items() if n.lower() == name.lower()), None)
 
     def publish_stats(self) -> None:
         sample = {"t": round(time.time()), "p": {}}
@@ -1262,6 +1320,8 @@ class Monitor:
             if self.values.get(k) is not None:
                 sample[short] = self.values[k]
         self.store.append_metric(sample)
+        if self.extlogs.last_at:
+            self.status["logi"] = datetime.fromtimestamp(self.extlogs.last_at).isoformat(timespec="seconds")
         self.set("monitor_status", "OK" if self.status.get("deco") == "OK" else "problem",
                  {**self.status, "wersja": VERSION, "encje": len(self.ents)})
 
@@ -1362,6 +1422,8 @@ class Monitor:
     def run(self) -> None:
         threading.Thread(target=self._sched_loop, daemon=True, name="sched").start()
         start_webui(self, int(os.environ.get("DECO_MONITOR_WEB_PORT", "8099")))
+        if self.opts.get("log_from") and self.extlogs.sources:
+            self.extlogs.serve(self.opts["log_from"])
         log.info("Deco Monitor %s - logowanie do Deco %s", VERSION, self.opts["deco_host"])
         for attempt in range(1, 1000):
             try:

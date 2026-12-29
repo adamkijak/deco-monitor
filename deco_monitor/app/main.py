@@ -50,7 +50,7 @@ from switch_api import EasySmartSwitch, SwitchError  # noqa: E402
 from syslog_parser import EVENT_TYPES, LineDeduper, LogAnalyzer, parse_line  # noqa: E402
 from webui import start_webui  # noqa: E402
 
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 log = logging.getLogger("deco_monitor")
 
 COUNTERS = {
@@ -1448,7 +1448,7 @@ class Monitor:
         start_webui(self, int(os.environ.get("DECO_MONITOR_WEB_PORT", "8099")))
         if self.opts.get("log_from") and self.extlogs.sources:
             self.extlogs.serve(self.opts["log_from"])
-        log.info("Deco Monitor %s - logowanie do Deco %s", VERSION, self.opts["deco_host"])
+        log.info("Sieć domowa %s - logowanie do Deco %s", VERSION, self.opts["deco_host"])
         for attempt in range(1, 1000):
             try:
                 self.deco.login()

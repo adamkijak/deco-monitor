@@ -43,9 +43,9 @@ class Publisher:
         self._cleanup_timer = None
         self.device = {
             "identifiers": [BASE],
-            "name": "Deco Monitor",
-            "manufacturer": "Deco Monitor (dodatek HA)",
-            "model": "Monitor sieci Deco + TL-SG108E",
+            "name": "Sieć domowa",
+            "manufacturer": "Sieć domowa (dodatek HA)",
+            "model": "Router MikroTik, Deco, switch TL-SG108E, MoCA",
             "sw_version": version,
         }
         self.client = None

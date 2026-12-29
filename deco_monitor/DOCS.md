@@ -1,4 +1,4 @@
-# Deco Monitor
+# Sieć domowa (dawniej Deco Monitor)
 
 Monitoring domowej sieci TP-Link Deco w Home Assistant. Dodatek zbiera dane z kilku źródeł
 i składa je w jeden obraz tego, co się dzieje w sieci:

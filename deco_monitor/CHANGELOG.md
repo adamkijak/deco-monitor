@@ -1,5 +1,10 @@
 # Zmiany
 
+## 1.7.1
+
+- Nowa nazwa dodatku i urządzenia w HA: **„Sieć domowa”** (było „Deco Monitor”). Identyfikatory encji
+  (`*.deco_monitor_*`) i slug dodatku się nie zmieniają, zmieniają się tylko wyświetlane nazwy encji.
+
 ## 1.7.0
 
 - **Zakładka „Urządzenia”**: wszystko, co jest w sieci, z nazwą, miejscem (węzeł Deco i pasmo albo kabel), ruchem
